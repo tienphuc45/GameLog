@@ -1,0 +1,10 @@
+# build output
+GameLog.exe
+GameLog-*.exe
+dist/
+*.zip
+# local data / dev runs
+_gamelog/
+*.log
+GuiBanBe/
+GameLog-data/
