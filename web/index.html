@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GameLog</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%273%27 fill=%27%233a0e16%27/%3E%3Cpath d=%27M3 3L11 11M9.5 12.5L12.5 9.5M13 3L5 11M3.5 9.5L6.5 12.5%27 stroke=%27%23fcf0f2%27 stroke-width=%271.6%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Be+Vietnam+Pro:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday logbook with a blade's edge
+   IDEA an in-game quest journal crossed with a wall calendar
+   PICTURE month grid with a ribbon per game; per-game character sheet with five style bars
+   COLOUR night ground by default, oxblood band, crimson accent, one hue per game
+   TYPE Barlow Condensed (titles, figures) + Be Vietnam Pro (text)
+   LAYOUT band with live status and figures, tabs, then calendar beside day journal / game list beside game sheet */
+:root{color-scheme:dark;--bg:light-dark(#fff,#121015);--ink:light-dark(#17141b,#efe9ee);--mute:light-dark(#67606c,#a39aa6);--line:light-dark(#e6e1e6,#2c2731);--cell:light-dark(#f8f6f8,#18151c);--band:light-dark(#3a0e16,#2a0b12);--bink:#fcf0f2;--accent:light-dark(#c8102e,#ff5d70);--tint:light-dark(#f2eef2,#211d25);--up:light-dark(#11795c,#4fd1a5);--down:light-dark(#b42318,#ff7b6b);--panel:light-dark(#fff,#17141b)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=auto]{color-scheme:light dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+.band{padding:clamp(18px,3vw,34px) max(4vw,16px)}
+.wrap{max-width:1360px;margin:0 auto}
+header.band{background:var(--band);color:var(--bink)}
+.demo{background:#f0b429;color:#1b1300;text-align:center;font-weight:600;padding:6px 12px;font-size:14px}
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between}
+h1{font:700 clamp(34px,5vw,50px)/1.05 "Barlow Condensed",sans-serif;margin:0}
+.sub{font-size:14px;opacity:.82;margin:6px 0 0}
+.livepill{display:inline-flex;align-items:center;gap:10px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:8px 16px;font-weight:600}
+.livepill i{width:10px;height:10px;border-radius:50%;background:#43e08b;animation:pulse 1.8s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 10px rgba(67,224,139,0)}0%{box-shadow:0 0 0 0 rgba(67,224,139,.7)}}
+.idle{opacity:.75;font-size:14px}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 20px;margin-top:20px;border-top:1px solid rgba(255,255,255,.2);padding-top:14px}
+.fg b{display:block;font:700 clamp(30px,4vw,44px)/1 "Barlow Condensed",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fg span{display:block;font-size:15px;opacity:.9;margin-top:4px}
+.fg small{display:block;font-size:13px;opacity:.72}
+.bar{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;justify-content:space-between;margin-bottom:18px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;background:var(--tint);border-radius:12px;padding:4px}
+.tabs button{border:0;background:none;font-weight:600;font-size:15px;color:var(--mute);padding:0 16px;min-height:44px;border-radius:9px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer;font-size:14px;font-weight:500}
+.btn:hover{background:var(--tint)}
+.btn.sm{min-height:34px;padding:0 10px;font-size:13px}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+input[type=text],input[type=number],input[type=search],input[type=datetime-local],select,textarea{border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:44px;padding:0 12px;font-size:16px}
+textarea{padding:10px 12px;min-height:70px;width:100%}
+.mnav{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.mnav b{font:600 24px/1 "Barlow Condensed",sans-serif;min-width:6.5em;text-align:center;white-space:nowrap}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.filters select{max-width:100%}
+.two{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:32px;align-items:start}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--line);border-left:1px solid var(--line)}
+.wd{font-size:13px;font-weight:600;color:var(--mute);padding:6px 8px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.d{position:relative;display:flex;flex-direction:column;align-items:flex-start;width:100%;min-height:100px;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--bg);text-align:left;padding:6px 8px 0;cursor:pointer}
+.d:hover:not(:disabled){background:var(--cell)}
+.d.out{background:var(--cell);cursor:default}
+.d:disabled{color:var(--mute);cursor:default}
+.d .n{font:600 18px/1 "Barlow Condensed",sans-serif;padding:2px 0}
+.d.today .n{background:var(--ink);color:var(--bg);border-radius:6px;padding:2px 5px}
+.d .h{font-size:13px;color:var(--mute);margin-top:3px;white-space:nowrap}
+.d .mk{position:absolute;top:7px;right:6px;display:flex;gap:3px;align-items:center;font:700 15px/1 "Barlow Condensed",sans-serif;color:var(--accent)}
+.d .mk svg{width:13px;height:13px}
+.lanes{position:absolute;left:0;right:-1px;bottom:6px;height:41px;z-index:1}
+.lanes i{position:absolute;left:0;right:0;height:5px;background:var(--c)}
+.lanes i.live{background:repeating-linear-gradient(90deg,var(--c) 0 6px,transparent 6px 9px)}
+.d.sel{outline:2px solid var(--ink);outline-offset:-2px;z-index:2}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute);margin-top:10px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:10px;height:10px;border-radius:3px;background:var(--c);display:inline-block;flex:none}
+.side{position:sticky;top:12px}
+h2{font:700 32px/1.05 "Barlow Condensed",sans-serif;margin:0}
+h3{font:700 24px/1.1 "Barlow Condensed",sans-serif;margin:26px 0 8px}
+.muted{color:var(--mute)}
+.small{font-size:13px}
+.ses{display:grid;grid-template-columns:4em minmax(0,1fr);gap:2px 14px;padding:12px 0;border-top:1px solid var(--line)}
+.tm{font:600 24px/1 "Barlow Condensed",sans-serif;white-space:nowrap}
+.tm small{display:block;font-size:16px;color:var(--mute);margin-top:5px}
+.gn{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.gn b{font-weight:600;font-size:17px;line-height:1.3;cursor:pointer}
+.gn b:hover{text-decoration:underline}
+.dur{font:600 19px/1 "Barlow Condensed",sans-serif;white-space:nowrap}
+.kv{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--mute);margin-top:4px}
+.kv b{color:var(--ink);font-weight:600}
+.ev{list-style:none;margin:6px 0 0;padding:0}
+.ev li{display:grid;grid-template-columns:16px minmax(0,1fr);gap:8px;padding:3px 0;font-size:14px;line-height:1.4}
+.ev svg{width:14px;height:14px;margin-top:2px;color:var(--mute)}
+.ev .k-boss svg,.ev .k-run-loss svg{color:var(--accent)}
+.ev .k-run-win svg{color:var(--up)}
+a.btn{text-decoration:none;color:inherit}
+.src{display:inline-block;font-size:11px;border:1px solid var(--line);border-radius:5px;padding:0 5px;margin-left:6px;color:var(--mute);white-space:nowrap;vertical-align:1px}
+.empty{color:var(--mute);padding:16px 0;border-top:1px solid var(--line);margin:0}
+.glayout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:28px;align-items:start}
+.glist{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;border:1px solid var(--line);border-radius:14px}
+.glist input{width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0}
+.gi{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 14px;text-align:left;cursor:pointer;min-height:44px}
+.gi:hover{background:var(--cell)}
+.gi[aria-current=true]{background:var(--tint)}
+.gi small{color:var(--mute);font-size:13px;white-space:nowrap}
+.gsel{display:none;width:100%;margin-bottom:16px}
+.ghead{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:baseline}
+.ghead h2{font-size:clamp(32px,4vw,46px)}
+.chip{display:inline-block;font-size:13px;background:var(--tint);border-radius:6px;padding:2px 8px;white-space:nowrap}
+.chip.live{background:#43e08b;color:#06220f;font-weight:600}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:12px;margin:16px 0}
+.fig{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--panel)}
+.fig b{display:block;font:700 30px/1 "Barlow Condensed",sans-serif;white-space:nowrap}
+.fig span{display:block;font-size:14px;margin-top:4px}
+.fig small{display:block;font-size:13px;color:var(--mute)}
+.sheet{border-radius:14px;padding:18px 20px;background:var(--band);color:var(--bink)}
+.sheet .t{font:700 clamp(28px,3.4vw,40px)/1.05 "Barlow Condensed",sans-serif}
+.sheet .lab{font-size:14px;opacity:.75}
+.sheet ul{list-style:none;padding:0;margin:12px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px 20px}
+.sheet li{padding-left:16px;position:relative}
+.sheet li::before{content:"";position:absolute;left:0;top:.55em;width:8px;height:8px;border-radius:2px;background:#f5c2c9}
+.sheet li.up::before{background:#6be3b5}
+.sheet li.down::before{background:#ff8a7a}
+.sheet li b{display:block;font-weight:600}
+.sheet li span{font-size:14px;opacity:.85}
+.sheet .basis{font-size:13px;opacity:.7;margin-top:12px}
+.pgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:20px;margin-top:14px}
+.axes .ax{display:grid;grid-template-columns:11em minmax(0,1fr) 2.6em;gap:10px;align-items:center;font-size:14px;padding:3px 0}
+.axes .tr{height:10px;border-radius:5px;background:rgba(255,255,255,.14);overflow:hidden}
+.axes .tr i{display:block;height:100%;background:#ff8a9a;border-radius:5px}
+.axes .ax.na{opacity:.5}
+.axes .ax.top .tr i{background:#fff}
+.note{border-left:3px solid var(--accent);padding:8px 12px;background:var(--tint);border-radius:0 8px 8px 0;font-size:14px;margin:12px 0}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;font-size:13px;color:var(--mute);border-bottom:1px solid var(--line);padding:6px}
+td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tables{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:8px 28px}
+.afields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.af{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--panel)}
+.af.none{border-style:dashed;background:transparent}
+.af .l{font-size:13px;color:var(--mute)}
+.af .v{font-weight:600;font-size:16px;margin-top:2px}
+.af.none .v{font-weight:400;color:var(--mute);font-size:14px}
+.af ul{margin:6px 0 0;padding-left:18px;font-size:13px}
+.s-save{color:var(--up)} .s-manual{color:#f0b429} .s-achievement{color:#46b4e8}
+.meter{position:relative;height:12px;border-radius:6px;background:var(--tint);overflow:hidden;margin:6px 0}
+.meter i{position:absolute;left:0;top:0;bottom:0;border-radius:6px}
+.meter .a{background:color-mix(in srgb,var(--c) 30%,transparent)}
+.meter .m{background:var(--c)}
+.prog{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;font-size:14px;color:var(--mute)}
+.prog b{color:var(--ink)}
+.achs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:0 24px}
+.ach{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.ach b{font-weight:600;font-size:15px}
+.ach p{margin:0;font-size:13px;color:var(--mute);grid-column:1/-1}
+.st{font-size:12px;border-radius:6px;padding:2px 7px;white-space:nowrap;align-self:start}
+.st.mine{background:var(--accent);color:#fff}
+.st.other{background:var(--tint)}
+.st.lock{border:1px dashed var(--line);color:var(--mute)}
+details.hid summary{cursor:pointer;color:var(--mute);font-size:13px}
+.cats{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.hbars{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:3px;align-items:end;height:120px;margin-top:8px}
+.hbars i{display:block;background:var(--accent);border-radius:3px 3px 0 0;min-height:2px}
+.hlab{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));font-size:12px;color:var(--mute);text-align:center}
+.rows .r{display:grid;grid-template-columns:9em minmax(0,1fr) 4.5em;gap:10px;align-items:center;padding:4px 0;font-size:14px}
+.rows .r i{display:block;height:12px;border-radius:4px;background:var(--c,var(--accent))}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px}
+.pc{border:1px solid var(--line);border-radius:14px;padding:14px 16px;text-align:left;background:var(--panel);cursor:pointer;display:block;width:100%}
+.pc:hover{border-color:var(--ink)}
+.pc .nm{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute)}
+.pc .tt{font:700 26px/1.1 "Barlow Condensed",sans-serif;margin:4px 0 0}
+.pc .dh{font-size:14px;color:var(--accent);font-weight:600;margin-bottom:4px}
+.pc .tr{font-size:14px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;align-items:end}
+.form label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.set{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+.card{border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:var(--panel)}
+.card h3{margin-top:0}
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--ink);max-width:min(560px,94vw);padding:20px}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:50;max-width:90vw}
+footer.band{border-top:1px solid var(--line);font-size:14px;color:var(--mute)}
+[hidden]{display:none!important}
+@media(max-width:980px){.two,.glayout,.set,.pgrid{grid-template-columns:minmax(0,1fr)}.side{position:static}.glist{display:none}.gsel{display:block}}
+@media(max-width:600px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}.d{min-height:96px;padding:5px 5px 0}.wd{padding:6px 3px;text-align:center}.d .mk{right:3px;font-size:13px}.d .mk svg{width:11px;height:11px}.lanes{bottom:5px}.rows .r{grid-template-columns:7em minmax(0,1fr) 4em}.axes .ax{grid-template-columns:8.5em minmax(0,1fr) 2.4em;font-size:13px}}
+@media(prefers-reduced-motion:reduce){.livepill i{animation:none}}
+.hright{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+#live{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.clock{font-variant-numeric:tabular-nums}
+.btn.hb,header select{background:rgba(255,255,255,.1);color:inherit;border:1px solid rgba(255,255,255,.3)}
+header select option{color:#17141b}
+.status{font-size:13px;opacity:.8;margin-top:10px}
+.gtools{display:grid;gap:8px;padding:10px 0 12px;border-bottom:1px solid var(--line)}
+.gtools select{width:100%}
+.gmobile{display:none;gap:8px;margin-bottom:16px}
+.gmobile select{width:100%}
+.tb{display:inline-block;min-width:1.5em;text-align:center;font-size:11px;font-weight:600;border:1px solid var(--line);border-radius:6px;padding:0 4px;color:var(--mute);vertical-align:1px}
+.abtn{grid-column:1/-1;margin-top:4px}
+.card h3:not(:first-child){margin-top:24px}
+#logbox{max-height:340px;overflow:auto;font:12px/1.45 ui-monospace,Consolas,monospace;background:var(--cell);border:1px solid var(--line);border-radius:10px;padding:10px;white-space:pre-wrap;word-break:break-all;margin-top:10px}
+@media(max-width:980px){.gmobile{display:grid}.hright{align-items:flex-start}#live{justify-content:flex-start}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-boss" viewBox="0 0 16 16"><path d="M2 2L11 11M9 12.6L12.6 9M11 11L13.8 13.8M14 2L5 11M3.4 9L7 12.6M5 11L2.2 13.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="i-ach" viewBox="0 0 16 16"><path d="M4.5 2.5h7v3a3.5 3.5 0 0 1-7 0zM8 9v3M5.5 13.5h5M4.5 3.5H2.5a2 2 0 0 0 2 3M11.5 3.5h2a2 2 0 0 1-2 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-run" viewBox="0 0 16 16"><path d="M3.5 14.5V2M3.5 2.5h8.5l-2 3 2 3H3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-note" viewBox="0 0 16 16"><path d="M3 2.5h7l3 3v8H3zM5.5 8h5M5.5 10.5h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+</svg>
+<div class="demo" id="demo" hidden></div>
+<header class="band">
+ <div class="wrap">
+  <div class="top">
+   <div>
+    <h1 data-t="Nhật ký chơi game">Nhật ký chơi game</h1>
+    <p class="sub" id="sub"></p>
+   </div>
+   <div class="hright">
+    <div id="live"></div>
+    <div class="row">
+     <select id="langsel" aria-label="Language"><option value="en">English</option><option value="vi">Tiếng Việt</option><option value="de">Deutsch</option></select>
+     <button class="btn hb" id="demobtn" aria-pressed="false"></button>
+    </div>
+   </div>
+  </div>
+  <div class="status" id="status"></div>
+  <div class="figs" id="figs"></div>
+ </div>
+</header>
+
+<main class="band">
+ <div class="wrap">
+  <div class="bar">
+   <div class="tabs" role="tablist">
+    <button role="tab" data-v="lich" data-t="Lịch">Lịch</button>
+    <button role="tab" data-v="game" data-t="Theo game">Theo game</button>
+    <button role="tab" data-v="hoso" data-t="Hồ sơ người chơi">Hồ sơ người chơi</button>
+    <button role="tab" data-v="caidat" data-t="Cài đặt & hệ thống">Cài đặt & hệ thống</button>
+   </div>
+   <div class="mnav" id="mnav">
+    <button class="btn" id="prev">‹</button>
+    <b id="mlabel"></b>
+    <button class="btn" id="next">›</button>
+   </div>
+  </div>
+
+  <section id="v-lich">
+   <div class="filters">
+    <select id="fgame"></select>
+    <select id="facct"></select>
+   </div>
+   <div class="two">
+    <div>
+     <div class="cal" id="cal"></div>
+     <div class="legend" id="legend"></div>
+    </div>
+    <div class="side" id="day" aria-live="polite"></div>
+   </div>
+  </section>
+
+  <section id="v-game" hidden>
+   <div class="glayout">
+    <div class="glist" id="glist"></div>
+    <div>
+     <div class="gmobile"></div>
+     <div id="gsheet"></div>
+    </div>
+   </div>
+  </section>
+
+  <section id="v-hoso" hidden></section>
+  <section id="v-caidat" hidden></section>
+ </div>
+</main>
+
+<footer class="band"><div class="wrap" id="fmeta"></div></footer>
+
+<dialog id="dlg"><div id="dlgbody"></div></dialog>
+<div id="toast" hidden></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const key=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+
+/* ---------- i18n: Vietnamese source -> English / German ---------- */
+const I18N={
+en:{'Nhật ký chơi game':'Gaming journal','Lịch':'Calendar','Theo game':'By game','Hồ sơ người chơi':'Player profile','Cài đặt & hệ thống':'Settings & system',
+'Lịch sử từ {0}, cập nhật lúc {1}':'History since {0}, updated {1}','Không có game nào đang chạy':'No game running','Đang chơi':'Playing','Save':'Save',
+'Backup gần nhất: {0}, {1}':'Last backup: {0}, {1}','Chưa có backup nào':'No backups yet','Dữ liệu mẫu':'Sample data','Dữ liệu thật':'Real data',
+'Đang xem dữ liệu mẫu, không phải Steam của bạn':'Showing sample data, not your Steam','giờ chơi {0}':'hours in {0}','{0} ngày có chơi':'{0} days played','chơi nhiều nhất tháng':'most played this month',
+'boss bạn hạ trong tháng':'bosses you beat this month','{0} sự kiện, achievement và ghi chú':'{0} events, achievements and notes','giờ chơi tổng':'hours in total','{0} lần chơi':'{0} sessions',
+'Tất cả game':'All games','Tất cả account':'All accounts','game khác':'other games','boss bạn hạ':'bosses you beat','Chọn một ngày trên lịch.':'Pick a day on the calendar.',
+'{0} lần chơi, tổng {1}':'{0} sessions, {1} in total','Không chơi ngày này':'No play this day','đang chơi':'playing','Account':'Account','(suy ra)':'(inferred)','Account chưa rõ':'Account unknown',
+'ghi trực tiếp':'watched live','dừng đột ngột':'ended abruptly','Achievement của bạn +{0}':'Your achievements +{0}','Chỉ số trong phiên: ':'Stats this session: ','Ghi chú phiên':'Session note',
+'Tìm game':'Find a game','Đã cài':'Installed','Cả game đã gỡ':'Include uninstalled','Sắp xếp':'Sort','Giờ chơi':'Play time','Chơi gần nhất':'Last played','Tên A–Z':'Name A–Z','Tên Z–A':'Name Z–A',
+'Số lần chơi':'Sessions','Giờ tháng này':'Hours this month','Achievement của bạn':'Your achievements','Thể loại':'Genre','giờ':'h','phút':'min','Đã gỡ':'Uninstalled',
+'giờ trên PC':'hours on this PC','giờ tháng này':'hours this month','mỗi lần {0}':'{0} per session','ngày liên tiếp dài nhất':'longest daily streak','đang chuỗi {0} ngày':'current streak {0} days',
+'{0} ngày có chơi ':'{0} days played','lần cuối':'last played','Phong cách':'Play style','Danh hiệu':'Title','Trục mờ là chưa có số liệu. Rê chuột lên trục để xem lý do.':'Faded bars have no data yet. Hover a bar to see why.',
+'Dựa trên: {0}.':'Based on: {0}.','Chỉ số chuyên sâu':'In-depth stats','Mỗi ô ghi rõ nguồn: {0}, {1} hay {2}. Ô viền đứt là game không lưu số này ở chỗ app đọc được.':'Each box names its source: {0}, {1} or {2}. Dashed boxes mean the game does not store this where the app can read it.',
+'save file':'save file','nhập tay':'manual entry','achievement':'achievement','Từ save file':'From save file','Nhập tay':'Manual entry','Từ achievement':'From achievement','lần':'times',
+'Nhập tay và ghi chú':'Manual entries and notes','Thêm ghi chú hoặc số liệu':'Add a note or numbers','Dùng cho số game không lưu: chết ở boss nào, bao nhiêu Issen, đang chơi độ khó gì…':'For numbers the game does not store: which boss killed you, how many Issen, which difficulty…',
+'Lúc':'When','Loại':'Type','Tên':'Name','Số lần':'Count','Ghi chú':'Note','Xóa':'Delete','Từ save game':'From the save game','Tự quét file save (heuristic)':'Save file scan (heuristic)',
+'Khóa':'Key','Giá trị':'Value','File':'File','Các khóa có tên giống death, boss, quest, ending, difficulty… tìm thấy trong save đọc được. Ý nghĩa chính xác tùy từng game.':'Keys named like death, boss, quest, ending, difficulty… found in readable saves. Exact meaning depends on the game.',
+'Save slot và backup':'Save slots and backups','Save slot':'Save slot','Lần chơi':'Sessions','Gần nhất':'Latest','Phiên chơi được gán cho file save được ghi trong lúc chơi.':'Sessions are matched to the save files written while playing.',
+'Chưa gán được phiên nào cho save slot. App sẽ ghi lại từ lần chơi tới.':'No session matched to a save slot yet. The app records it from your next session.','Backup ngay':'Back up now','Mở thư mục backup':'Open backup folder',
+'{0} file save đang theo dõi, {1} bản backup.':'{0} save files watched, {1} backups.','Lúc tạo':'Created','Lý do':'Reason','Slot':'Slot','Dung lượng':'Size','Khôi phục':'Restore',
+'Thư mục save ({0})':'Save folders ({0})','tự phát hiện':'auto-detected','bạn thêm':'added by you','Bỏ':'Remove','Dán đường dẫn thư mục save':'Paste a save folder path','Thêm thư mục':'Add folder',
+'Chỉ số Steam':'Steam stats','Chỉ số':'Stat','Giá trị trên account':'Value on the account','Của bạn từ khi app chạy':'Yours since the app started','Account dùng chung nên giá trị gồm cả của người khác; cột cuối chỉ cộng phần tăng lúc bạn đang chơi.':'Shared accounts include other people\'s progress; the last column only counts increases while you played.',
+'Achievement':'Achievements','Của bạn {0}/{1} ({2}%)':'Yours {0}/{1} ({2}%)','Tất cả':'All','Của bạn':'Yours','Chưa làm':'Not yet','Achievement ẩn':'Hidden achievement','Xem (có thể spoil)':'Show (may spoil)',
+'theo giờ chơi':'by play time','trong phiên':'during a session','bộ đếm':'by counter','tự đánh dấu':'marked by you','Tôi đã làm được':'I did this','Bỏ đánh dấu':'Unmark','Bộ đếm của bạn: {0}/{1}':'Your counter: {0}/{1}',
+'Steam không báo lại achievement đã mở sẵn trên account, nên nếu bạn làm lại thì tự đánh dấu ở đây.':'Steam does not report an achievement again once the account has it, so mark it here if you did it again.',
+'Bạn chơi {0} giờ mà chưa mở achievement nào: game có thể không ghi achievement khi chơi offline.':'You played {0} h without unlocking an achievement: the game may not record achievements offline.',
+'{0} của bạn':'{0} yours','Tổng thể, {0} giờ trên {1} game':'Overall, {0} h across {1} games','Giờ trong ngày bạn hay chơi':'When in the day you play','Theo ngày trong tuần':'By weekday','Từng game':'Each game',
+'Tìm tên game hoặc thể loại':'Search game name or genre','Không có game nào khớp.':'No game matches.','Thư mục':'Folders','Thư mục Steam':'Steam folder','Thêm thư mục Documents khác (mỗi dòng một thư mục)':'Extra Documents folders (one per line)',
+'Đang dùng: Steam ở {0}; Documents: {1}. App tự quét thêm AppData\\Local, LocalLow, Roaming và Saved Games.':'In use: Steam at {0}; Documents: {1}. The app also scans AppData\\Local, LocalLow, Roaming and Saved Games.',
+'Lưu thư mục':'Save folders','Quét lại ngay':'Rescan now','Chạy ngầm':'Background','Tự chạy cùng Windows':'Start with Windows','Giao diện tối':'Dark theme','Giao diện sáng':'Light theme','Theo Windows':'Follow Windows',
+'App nằm dưới khay hệ thống cạnh đồng hồ. Bấm vào icon để mở bảng này, chuột phải để thoát.':'The app sits in the system tray next to the clock. Click the icon to open this page, right-click to quit.',
+'Đang theo dõi tiến trình game mỗi 4 giây, kể cả game chạy thẳng file .exe.':'Watching game processes every 4 seconds, including games started directly from their .exe.',
+'Ngủ máy và AFK':'Sleep and AFK','Khi PC ngủ hoặc ngủ đông, khoảng đó tự bị trừ khỏi giờ chơi ({0} lần đã trừ).':'When the PC sleeps or hibernates, that time is removed from play time ({0} gaps so far).',
+'Trừ thời gian AFK':'Leave out AFK time','Không thao tác bàn phím, chuột, tay cầm Xbox quá':'No keyboard, mouse or Xbox controller input for','phút thì tạm dừng tính giờ.':'minutes pauses the clock.',
+'Backup':'Backups','Giữ tối đa':'Keep up to','bản mỗi game':'per game','Giới hạn tổng':'Total limit','Đang dùng {0} cho {1} bản.':'Using {0} for {1} backups.','Lưu cài đặt':'Save settings',
+'Backup tự chạy khi bạn đóng game, bỏ qua nếu save không đổi (so SHA-256). Trước mỗi lần khôi phục, app tự lưu bản hiện tại thành pre_restore.':'Backups run when you close a game and are skipped if the save did not change (SHA-256). Before every restore, the app saves the current files as pre_restore.',
+'Tầng 3: telemetry trực tiếp':'Tier 3: live telemetry','Chỗ cắm sẵn cho module đọc log hoặc bộ nhớ (chỉ đọc) của game offline không có anti-cheat. Bản này chưa có module nào nên tùy chọn đang tắt.':'A slot for modules that read logs or (read-only) memory of offline games without anti-cheat. No module ships with this build, so it stays off.',
+'Anti-cheat đang chạy: {0}. Tầng 3 bị khóa.':'Anti-cheat running: {0}. Tier 3 is locked.','Không thấy anti-cheat nào đang chạy.':'No anti-cheat detected.','Telemetry: tắt':'Telemetry: off',
+'Dữ liệu':'Data','Xuất cấu hình':'Export settings','Xuất toàn bộ dữ liệu':'Export all data','Nhập file':'Import file','Mở thư mục dữ liệu':'Open data folder','Tắt app':'Quit app','Nhật ký hệ thống':'System log','Xem log':'Show log','Ẩn log':'Hide log',
+'Mức hỗ trợ đọc dữ liệu từng game':'Data support per game','Game':'Game','Tầng':'Tier','Định dạng save':'Save format','File save':'Save files','Thư mục save':'Save folders','chưa thấy file':'no files found',
+'Tầng 1: giờ chơi và achievement. Tầng 2: plugin đọc riêng save game đó. Heuristic: tự tìm khóa trong save đọc được (JSON, XML, INI, Unreal). File mã hóa như DSSS của Onimusha cần plugin riêng.':'Tier 1: play time and achievements. Tier 2: a plugin that reads that game\'s save. Heuristic: keys found in readable saves (JSON, XML, INI, Unreal). Encrypted files such as Onimusha\'s DSSS need their own plugin.',
+'Ghi chú cho {0}':'Note for {0}','Số liệu nhập tay được dùng cho khung chỉ số và phong cách chơi, và luôn gắn nhãn "Nhập tay".':'Manual numbers feed the stats and play style and are always labelled "Manual entry".',
+'Tên boss / ending / độ khó (nếu có)':'Boss / ending / difficulty name (optional)','Hủy':'Cancel','Lưu':'Save','Khôi phục save?':'Restore this save?',
+'Bản backup lúc {0} ({1}) sẽ ghi đè {2} file save hiện tại của {3}.':'The backup from {0} ({1}) will overwrite {2} current save file(s) of {3}.',
+'Trước khi ghi đè, app tự backup bản hiện tại để bạn quay lại được. Hãy tắt game trước. Nếu game dùng Steam Cloud, Steam có thể hỏi chọn bản local hay bản cloud ở lần mở tới: chọn bản local.':'Before overwriting, the app backs up the current files so you can go back. Close the game first. If the game uses Steam Cloud, Steam may ask local or cloud next time: choose local.',
+'GameLog đã tắt.':'GameLog has stopped.','Mở lại GameLog.exe để tiếp tục ghi lại lúc bạn chơi.':'Open GameLog.exe again to keep recording.','Không đọc được dữ liệu từ GameLog. App có đang chạy không?':'Could not read data from GameLog. Is the app running?',
+'Có lỗi':'Something went wrong','Không gọi được GameLog':'Could not reach GameLog','File không đọc được':'File could not be read','Đang theo dõi tiến trình game trực tiếp.':'Watching game processes live.','Dữ liệu ở {0}.':'Data in {0}.',
+'Tất cả thể loại':'All genres','Chưa rõ phong cách':'Style not clear yet'},
+de:{'Nhật ký chơi game':'Spieltagebuch','Lịch':'Kalender','Theo game':'Nach Spiel','Hồ sơ người chơi':'Spielerprofil','Cài đặt & hệ thống':'Einstellungen & System',
+'Lịch sử từ {0}, cập nhật lúc {1}':'Verlauf seit {0}, aktualisiert {1}','Không có game nào đang chạy':'Kein Spiel läuft','Đang chơi':'Spielt','Save':'Spielstand',
+'Backup gần nhất: {0}, {1}':'Letzte Sicherung: {0}, {1}','Chưa có backup nào':'Noch keine Sicherung','Dữ liệu mẫu':'Beispieldaten','Dữ liệu thật':'Echte Daten',
+'Đang xem dữ liệu mẫu, không phải Steam của bạn':'Beispieldaten, nicht dein Steam','giờ chơi {0}':'Stunden im {0}','{0} ngày có chơi':'{0} Spieltage','chơi nhiều nhất tháng':'meistgespielt diesen Monat',
+'boss bạn hạ trong tháng':'Bosse diesen Monat besiegt','{0} sự kiện, achievement và ghi chú':'{0} Ereignisse, Erfolge und Notizen','giờ chơi tổng':'Stunden gesamt','{0} lần chơi':'{0} Sitzungen',
+'Tất cả game':'Alle Spiele','Tất cả account':'Alle Konten','game khác':'weitere Spiele','boss bạn hạ':'von dir besiegte Bosse','Chọn một ngày trên lịch.':'Wähle einen Tag im Kalender.',
+'{0} lần chơi, tổng {1}':'{0} Sitzungen, insgesamt {1}','Không chơi ngày này':'An diesem Tag nicht gespielt','đang chơi':'läuft','Account':'Konto','(suy ra)':'(abgeleitet)','Account chưa rõ':'Konto unbekannt',
+'ghi trực tiếp':'live erfasst','dừng đột ngột':'abrupt beendet','Achievement của bạn +{0}':'Deine Erfolge +{0}','Chỉ số trong phiên: ':'Statistiken dieser Sitzung: ','Ghi chú phiên':'Sitzungsnotiz',
+'Tìm game':'Spiel suchen','Đã cài':'Installiert','Cả game đã gỡ':'Auch deinstallierte','Sắp xếp':'Sortieren','Giờ chơi':'Spielzeit','Chơi gần nhất':'Zuletzt gespielt','Tên A–Z':'Name A–Z','Tên Z–A':'Name Z–A',
+'Số lần chơi':'Sitzungen','Giờ tháng này':'Stunden diesen Monat','Achievement của bạn':'Deine Erfolge','Thể loại':'Genre','giờ':'Std.','phút':'Min.','Đã gỡ':'Deinstalliert',
+'giờ trên PC':'Stunden auf diesem PC','giờ tháng này':'Stunden diesen Monat','mỗi lần {0}':'{0} pro Sitzung','ngày liên tiếp dài nhất':'längste Tagesserie','đang chuỗi {0} ngày':'aktuelle Serie {0} Tage',
+'{0} ngày có chơi ':'{0} Spieltage','lần cuối':'zuletzt gespielt','Phong cách':'Spielstil','Danh hiệu':'Titel','Trục mờ là chưa có số liệu. Rê chuột lên trục để xem lý do.':'Blasse Balken haben noch keine Daten. Zeige auf einen Balken für die Begründung.',
+'Dựa trên: {0}.':'Basierend auf: {0}.','Chỉ số chuyên sâu':'Detaillierte Werte','Mỗi ô ghi rõ nguồn: {0}, {1} hay {2}. Ô viền đứt là game không lưu số này ở chỗ app đọc được.':'Jedes Feld nennt seine Quelle: {0}, {1} oder {2}. Gestrichelte Felder: das Spiel speichert den Wert nicht lesbar.',
+'save file':'Spielstand','nhập tay':'manuell','achievement':'Erfolg','Từ save file':'Aus Spielstand','Nhập tay':'Manuell','Từ achievement':'Aus Erfolg','lần':'Mal',
+'Nhập tay và ghi chú':'Manuelle Einträge und Notizen','Thêm ghi chú hoặc số liệu':'Notiz oder Werte hinzufügen','Dùng cho số game không lưu: chết ở boss nào, bao nhiêu Issen, đang chơi độ khó gì…':'Für Werte, die das Spiel nicht speichert: an welchem Boss gestorben, wie viele Issen, welche Schwierigkeit…',
+'Lúc':'Zeit','Loại':'Typ','Tên':'Name','Số lần':'Anzahl','Ghi chú':'Notiz','Xóa':'Löschen','Từ save game':'Aus dem Spielstand','Tự quét file save (heuristic)':'Spielstand-Scan (Heuristik)',
+'Khóa':'Schlüssel','Giá trị':'Wert','File':'Datei','Các khóa có tên giống death, boss, quest, ending, difficulty… tìm thấy trong save đọc được. Ý nghĩa chính xác tùy từng game.':'Schlüssel wie death, boss, quest, ending, difficulty… aus lesbaren Spielständen. Die genaue Bedeutung hängt vom Spiel ab.',
+'Save slot và backup':'Spielstände und Sicherungen','Save slot':'Spielstand','Lần chơi':'Sitzungen','Gần nhất':'Zuletzt','Phiên chơi được gán cho file save được ghi trong lúc chơi.':'Sitzungen werden den Spielständen zugeordnet, die währenddessen geschrieben wurden.',
+'Chưa gán được phiên nào cho save slot. App sẽ ghi lại từ lần chơi tới.':'Noch keine Sitzung einem Spielstand zugeordnet. Die App erfasst es ab der nächsten Sitzung.','Backup ngay':'Jetzt sichern','Mở thư mục backup':'Sicherungsordner öffnen',
+'{0} file save đang theo dõi, {1} bản backup.':'{0} Spielstände überwacht, {1} Sicherungen.','Lúc tạo':'Erstellt','Lý do':'Grund','Slot':'Slot','Dung lượng':'Größe','Khôi phục':'Wiederherstellen',
+'Thư mục save ({0})':'Spielstand-Ordner ({0})','tự phát hiện':'automatisch gefunden','bạn thêm':'von dir hinzugefügt','Bỏ':'Entfernen','Dán đường dẫn thư mục save':'Pfad zum Spielstand-Ordner einfügen','Thêm thư mục':'Ordner hinzufügen',
+'Chỉ số Steam':'Steam-Statistiken','Chỉ số':'Wert','Giá trị trên account':'Wert auf dem Konto','Của bạn từ khi app chạy':'Deins seit App-Start','Account dùng chung nên giá trị gồm cả của người khác; cột cuối chỉ cộng phần tăng lúc bạn đang chơi.':'Geteilte Konten enthalten Fortschritt anderer; die letzte Spalte zählt nur Zuwächse während du gespielt hast.',
+'Achievement':'Erfolge','Của bạn {0}/{1} ({2}%)':'Deine {0}/{1} ({2}%)','Tất cả':'Alle','Của bạn':'Deine','Chưa làm':'Noch offen','Achievement ẩn':'Versteckter Erfolg','Xem (có thể spoil)':'Anzeigen (Spoiler möglich)',
+'theo giờ chơi':'nach Spielzeit','trong phiên':'während einer Sitzung','bộ đếm':'per Zähler','tự đánh dấu':'von dir markiert','Tôi đã làm được':'Hab ich geschafft','Bỏ đánh dấu':'Markierung entfernen','Bộ đếm của bạn: {0}/{1}':'Dein Zähler: {0}/{1}',
+'Steam không báo lại achievement đã mở sẵn trên account, nên nếu bạn làm lại thì tự đánh dấu ở đây.':'Steam meldet einen Erfolg nicht erneut, wenn das Konto ihn schon hat. Hast du ihn wiederholt, markiere ihn hier.',
+'Bạn chơi {0} giờ mà chưa mở achievement nào: game có thể không ghi achievement khi chơi offline.':'Du hast {0} Std. ohne Erfolg gespielt: das Spiel speichert offline vielleicht keine Erfolge.',
+'{0} của bạn':'{0} von dir','Tổng thể, {0} giờ trên {1} game':'Insgesamt {0} Std. in {1} Spielen','Giờ trong ngày bạn hay chơi':'Wann am Tag du spielst','Theo ngày trong tuần':'Nach Wochentag','Từng game':'Jedes Spiel',
+'Tìm tên game hoặc thể loại':'Spielname oder Genre suchen','Không có game nào khớp.':'Kein Spiel passt.','Thư mục':'Ordner','Thư mục Steam':'Steam-Ordner','Thêm thư mục Documents khác (mỗi dòng một thư mục)':'Weitere Dokumente-Ordner (einer pro Zeile)',
+'Đang dùng: Steam ở {0}; Documents: {1}. App tự quét thêm AppData\\Local, LocalLow, Roaming và Saved Games.':'Verwendet: Steam unter {0}; Dokumente: {1}. Die App durchsucht auch AppData\\Local, LocalLow, Roaming und Gespeicherte Spiele.',
+'Lưu thư mục':'Ordner speichern','Quét lại ngay':'Jetzt neu scannen','Chạy ngầm':'Hintergrund','Tự chạy cùng Windows':'Mit Windows starten','Giao diện tối':'Dunkel','Giao diện sáng':'Hell','Theo Windows':'Wie Windows',
+'App nằm dưới khay hệ thống cạnh đồng hồ. Bấm vào icon để mở bảng này, chuột phải để thoát.':'Die App sitzt im Infobereich neben der Uhr. Klick auf das Symbol öffnet diese Seite, Rechtsklick zum Beenden.',
+'Đang theo dõi tiến trình game mỗi 4 giây, kể cả game chạy thẳng file .exe.':'Spielprozesse werden alle 4 Sekunden geprüft, auch direkt gestartete .exe-Dateien.',
+'Ngủ máy và AFK':'Standby und AFK','Khi PC ngủ hoặc ngủ đông, khoảng đó tự bị trừ khỏi giờ chơi ({0} lần đã trừ).':'Standby und Ruhezustand werden von der Spielzeit abgezogen (bisher {0} Lücken).',
+'Trừ thời gian AFK':'AFK-Zeit abziehen','Không thao tác bàn phím, chuột, tay cầm Xbox quá':'Keine Eingabe von Tastatur, Maus oder Xbox-Controller für','phút thì tạm dừng tính giờ.':'Minuten pausiert die Zeitmessung.',
+'Backup':'Sicherungen','Giữ tối đa':'Höchstens','bản mỗi game':'pro Spiel behalten','Giới hạn tổng':'Gesamtlimit','Đang dùng {0} cho {1} bản.':'{0} für {1} Sicherungen belegt.','Lưu cài đặt':'Einstellungen speichern',
+'Backup tự chạy khi bạn đóng game, bỏ qua nếu save không đổi (so SHA-256). Trước mỗi lần khôi phục, app tự lưu bản hiện tại thành pre_restore.':'Sicherungen laufen beim Beenden eines Spiels und entfallen, wenn sich nichts geändert hat (SHA-256). Vor jeder Wiederherstellung sichert die App den aktuellen Stand als pre_restore.',
+'Tầng 3: telemetry trực tiếp':'Stufe 3: Live-Telemetrie','Chỗ cắm sẵn cho module đọc log hoặc bộ nhớ (chỉ đọc) của game offline không có anti-cheat. Bản này chưa có module nào nên tùy chọn đang tắt.':'Anschluss für Module, die Logs oder (nur lesend) Speicher von Offline-Spielen ohne Anti-Cheat lesen. Diese Version enthält kein Modul, daher bleibt es aus.',
+'Anti-cheat đang chạy: {0}. Tầng 3 bị khóa.':'Anti-Cheat aktiv: {0}. Stufe 3 gesperrt.','Không thấy anti-cheat nào đang chạy.':'Kein Anti-Cheat erkannt.','Telemetry: tắt':'Telemetrie: aus',
+'Dữ liệu':'Daten','Xuất cấu hình':'Einstellungen exportieren','Xuất toàn bộ dữ liệu':'Alle Daten exportieren','Nhập file':'Datei importieren','Mở thư mục dữ liệu':'Datenordner öffnen','Tắt app':'App beenden','Nhật ký hệ thống':'Systemprotokoll','Xem log':'Log anzeigen','Ẩn log':'Log ausblenden',
+'Mức hỗ trợ đọc dữ liệu từng game':'Datenunterstützung pro Spiel','Game':'Spiel','Tầng':'Stufe','Định dạng save':'Spielstand-Format','File save':'Spielstände','Thư mục save':'Ordner','chưa thấy file':'keine Dateien gefunden',
+'Tầng 1: giờ chơi và achievement. Tầng 2: plugin đọc riêng save game đó. Heuristic: tự tìm khóa trong save đọc được (JSON, XML, INI, Unreal). File mã hóa như DSSS của Onimusha cần plugin riêng.':'Stufe 1: Spielzeit und Erfolge. Stufe 2: ein Plugin für den Spielstand dieses Spiels. Heuristik: Schlüssel aus lesbaren Spielständen (JSON, XML, INI, Unreal). Verschlüsselte Dateien wie Onimushas DSSS brauchen ein eigenes Plugin.',
+'Ghi chú cho {0}':'Notiz zu {0}','Số liệu nhập tay được dùng cho khung chỉ số và phong cách chơi, và luôn gắn nhãn "Nhập tay".':'Manuelle Werte fließen in Statistik und Spielstil ein und sind immer als „Manuell“ markiert.',
+'Tên boss / ending / độ khó (nếu có)':'Boss / Ende / Schwierigkeit (optional)','Hủy':'Abbrechen','Lưu':'Speichern','Khôi phục save?':'Spielstand wiederherstellen?',
+'Bản backup lúc {0} ({1}) sẽ ghi đè {2} file save hiện tại của {3}.':'Die Sicherung von {0} ({1}) überschreibt {2} aktuelle Spielstand-Datei(en) von {3}.',
+'Trước khi ghi đè, app tự backup bản hiện tại để bạn quay lại được. Hãy tắt game trước. Nếu game dùng Steam Cloud, Steam có thể hỏi chọn bản local hay bản cloud ở lần mở tới: chọn bản local.':'Vor dem Überschreiben sichert die App den aktuellen Stand, damit du zurück kannst. Beende vorher das Spiel. Nutzt das Spiel Steam Cloud, fragt Steam evtl. nach lokal oder Cloud: wähle lokal.',
+'GameLog đã tắt.':'GameLog wurde beendet.','Mở lại GameLog.exe để tiếp tục ghi lại lúc bạn chơi.':'Starte GameLog.exe erneut, um weiter aufzuzeichnen.','Không đọc được dữ liệu từ GameLog. App có đang chạy không?':'Keine Daten von GameLog. Läuft die App?',
+'Có lỗi':'Etwas ist schiefgelaufen','Không gọi được GameLog':'GameLog nicht erreichbar','File không đọc được':'Datei nicht lesbar','Đang theo dõi tiến trình game trực tiếp.':'Spielprozesse werden live überwacht.','Dữ liệu ở {0}.':'Daten in {0}.',
+'Tất cả thể loại':'Alle Genres','Chưa rõ phong cách':'Stil noch unklar'}
+};
+let LANG='en';
+function t(s,...a){let r=(I18N[LANG]&&I18N[LANG][s])||s;a.forEach((v,i)=>{r=r.split('{'+i+'}').join(v)});return r}
+const LOC=()=>({vi:'vi-VN',en:'en-GB',de:'de-DE'}[LANG]);
+let nf=new Intl.NumberFormat('vi-VN',{maximumFractionDigits:1});
+const fmtH=h=>nf.format(h);
+const fmtM=m=>m<60?`${Math.round(m)} ${t('phút')}`:`${Math.floor(m/60)}h${pad(Math.round(m%60))}`;
+const fmtC=m=>`${Math.floor(m/60)}h${pad(Math.round(m%60))}`;
+const fmtT=x=>{const d=new Date(x*1000);return `${pad(d.getHours())}:${pad(d.getMinutes())}`};
+const fmtD=x=>new Date(x*1000).toLocaleDateString(LOC());
+const fmtDT=x=>`${fmtD(x)} ${fmtT(x)}`;
+const fmtClock=s=>{s=Math.max(0,Math.floor(s));return `${pad(Math.floor(s/3600))}:${pad(Math.floor(s%3600/60))}:${pad(s%60)}`};
+const fmtMB=b=>b>=1<<30?`${nf.format(b/(1<<30))} GB`:`${nf.format(b/(1<<20))} MB`;
+const weekday=d=>d.toLocaleDateString(LOC(),{weekday:'long'});
+const CAT={boss:['Boss','Boss','Boss'],ket:['Kết thúc','Endings','Enden'],kho:['Độ khó, thử thách','Difficulty, challenges','Schwierigkeit, Herausforderungen'],cottruyen:['Cốt truyện','Story','Story'],suutam:['Sưu tầm, hoàn thành','Collecting, completion','Sammeln, Abschluss'],phu:['Nhiệm vụ phụ','Side content','Nebeninhalte'],kynang:['Kỹ năng tích lũy','Skill counters','Technik-Zähler'],khac:['Khác','Other','Andere']};
+const catName=c=>CAT[c][{vi:0,en:1,de:2}[LANG]];
+const CATORDER=['boss','ket','cottruyen','kho','phu','suutam','kynang','khac'];
+const SRCKEY={save:'Từ save file',manual:'Nhập tay',achievement:'Từ achievement',none:''};
+const MINESRC={time:'theo giờ chơi',snapshot:'trong phiên',counter:'bộ đếm',manual:'tự đánh dấu'};
+let S=null,G={},view='lich',month=null,sel=null,gid=null,gfilter='inst',gq='',gsort='last',achFilter='all',fGame='',fAcct='',pq='',demo=false;
+try{demo=localStorage.getItem('gl-demo')==='1';gsort=localStorage.getItem('gl-sort')||'last'}catch(e){}
+const nowS=()=>Date.now()/1000;
+
+function toast(m){const x=$('#toast');x.textContent=m;x.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>x.hidden=true,3500)}
+async function api(u,body){
+ if(demo&&!/config|refresh|quit/.test(u))u+=(u.includes('?')?'&':'?')+'demo=1';
+ try{const r=await fetch(u,{method:'POST',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({ok:r.ok}));if(!j.ok){toast(j.error||t('Có lỗi'));return null}if(j.message)toast(j.message);return j}
+ catch(e){toast(t('Không gọi được GameLog'));return null}
+}
+// seconds played in a running session: what the app counted at S.generated, plus time since unless you are AFK
+function liveSec(active,afk){return afk?active:active+Math.max(0,nowS()-S.generated)}
+function acctName(id){if(!id)return '';const a=S.accounts?.[id];return a?(a.persona||a.login||id):id}
+function sessMin(s){return ((s.live?nowS():s.end)-s.start)/60}
+function splitByDay(s){const out=[];let a=s.start,b=s.live?nowS():s.end;
+ while(a<b){const d=new Date(a*1000);const nx=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1).getTime()/1000;const e=Math.min(b,nx);out.push([key(d),(e-a)/60]);a=e}return out}
+const sessOk=s=>(!fGame||s.app===fGame)&&(!fAcct||s.account===fAcct);
+const evOk=e=>!fGame||e.app===fGame;
+const sessions=()=>S.sessions.filter(sessOk);
+
+function applyStatic(){
+ document.documentElement.lang=LANG;
+ for(const el of document.querySelectorAll('[data-t]'))el.textContent=t(el.dataset.t);
+ $('#langsel').value=LANG;
+ $('#demobtn').textContent=demo||S?.demoOnly?t('Dữ liệu mẫu'):t('Dữ liệu thật');$('#demobtn').setAttribute('aria-pressed',demo);
+ $('#demobtn').hidden=!!S?.demoOnly; // started with --demo: there is no real data to switch to
+ $('#demo').hidden=!(S&&S.demo);$('#demo').textContent=t('Đang xem dữ liệu mẫu, không phải Steam của bạn');
+}
+
+function renderHead(){
+ applyStatic();
+ const L=S.live||[];
+ $('#live').innerHTML=L.length?L.map(l=>`<span class="livepill"><i></i><span>${t('Đang chơi')}: <b>${esc(l.name)}</b>${S.liveSlots?.[l.app]?` · ${t('Save')} ${esc(S.liveSlots[l.app])}`:''} · <b class="clock" data-active="${l.active||0}" data-afk="${l.afk?1:0}">${fmtClock(liveSec(l.active||0,l.afk))}</b>${l.account?' · '+esc(acctName(l.account)):''}${l.afk?` · <b>AFK</b>`:''}</span></span>`).join(' '):`<span class="idle">${t('Không có game nào đang chạy')}</span>`;
+ $('#sub').textContent=t('Lịch sử từ {0}, cập nhật lúc {1}',fmtD(S.logSince||S.trackingSince),fmtT(S.generated));
+ const lb=S.lastBackup;
+ $('#status').textContent=lb?t('Backup gần nhất: {0}, {1}',lb.game,fmtDT(lb.created)):t('Chưa có backup nào');
+ const m=month,p=`${m.getFullYear()}-${pad(m.getMonth()+1)}`;
+ let mins=0,days=new Set(),per={};
+ for(const s of sessions())for(const [k,mn] of splitByDay(s))if(k.startsWith(p)){mins+=mn;days.add(k);per[s.app]=(per[s.app]||0)+mn}
+ const top=Object.entries(per).sort((a,b)=>b[1]-a[1])[0];
+ const evs=S.events.filter(e=>e.mine&&evOk(e)&&key(new Date(e.at*1000)).startsWith(p));
+ const boss=evs.filter(e=>e.kind==='boss').length;
+ const mname=m.toLocaleDateString(LOC(),{month:'long'});
+ const figs=[[fmtH(mins/60),t('giờ chơi {0}',LANG==='vi'?mname.toLowerCase():mname),t('{0} ngày có chơi',days.size)],
+  [top?G[top[0]]?.name||'—':'—',t('chơi nhiều nhất tháng'),top?fmtM(top[1]):''],
+  [boss,t('boss bạn hạ trong tháng'),t('{0} sự kiện, achievement và ghi chú',evs.length)],
+  [fmtH(S.overall.hours),t('giờ chơi tổng'),t('{0} lần chơi',S.overall.sessions)]];
+ $('#figs').innerHTML=figs.map(f=>`<div class="fg"><b title="${esc(f[0])}">${esc(f[0])}</b><span>${esc(f[1])}</span><small>${esc(f[2])}</small></div>`).join('');
+ const ml=m.toLocaleDateString(LOC(),{month:'long',year:'numeric'});$('#mlabel').textContent=ml.charAt(0).toUpperCase()+ml.slice(1);
+ const first=new Date((S.logSince||S.trackingSince)*1000);
+ $('#prev').disabled=m<=new Date(first.getFullYear(),first.getMonth(),1);
+ const n=new Date();$('#next').disabled=m>=new Date(n.getFullYear(),n.getMonth(),1);
+ $('#fmeta').textContent=`GameLog ${S.version}. ${t('Dữ liệu ở {0}.',S.dataDir)} ${S.procWatch?t('Đang theo dõi tiến trình game trực tiếp.'):''}`;
+ document.documentElement.dataset.theme=S.config?.theme||'dark';
+}
+
+function renderFilters(){
+ const games=[...new Set(S.sessions.map(s=>s.app))].map(a=>G[a]).filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name));
+ $('#fgame').innerHTML=`<option value="">${t('Tất cả game')}</option>`+games.map(g=>`<option value="${g.id}"${g.id===fGame?' selected':''}>${esc(g.name)}</option>`).join('');
+ const accts=[...new Set(S.sessions.filter(s=>!fGame||s.app===fGame).map(s=>s.account).filter(Boolean))];
+ $('#facct').innerHTML=`<option value="">${t('Tất cả account')}</option>`+accts.map(a=>`<option value="${esc(a)}"${a===fAcct?' selected':''}>${esc(acctName(a))}</option>`).join('');
+}
+
+function monthData(){
+ const p=`${month.getFullYear()}-${pad(month.getMonth()+1)}`;const byDay={},per={};
+ for(const s of sessions())for(const [k,mn] of splitByDay(s)){if(!k.startsWith(p))continue;(byDay[k]=byDay[k]||{});byDay[k][s.app]=(byDay[k][s.app]||0)+mn;per[s.app]=(per[s.app]||0)+mn}
+ const lanes=Object.entries(per).sort((a,b)=>b[1]-a[1]).map(x=>x[0]);
+ return {byDay,lanes:lanes.slice(0,6),rest:lanes.slice(6)};
+}
+const evOfDay=k=>S.events.filter(e=>e.mine&&evOk(e)&&key(new Date(e.at*1000))===k);
+
+function renderCal(){
+ const {byDay,lanes,rest}=monthData();const y=month.getFullYear(),m=month.getMonth();
+ const lead=(new Date(y,m,1).getDay()+6)%7,dim=new Date(y,m+1,0).getDate(),today=key(new Date());
+ const liveApps=new Set((S.live||[]).map(l=>l.app));
+ const wds=[...Array(7)].map((_,i)=>new Date(2024,0,1+i).toLocaleDateString(LOC(),{weekday:'short'}));
+ let h=wds.map(w=>`<div class="wd">${esc(w)}</div>`).join('');
+ for(let i=0;i<lead;i++)h+='<div class="d out"></div>';
+ for(let d=1;d<=dim;d++){
+  const k=`${y}-${pad(m+1)}-${pad(d)}`,day=byDay[k]||{},tot=Object.values(day).reduce((a,b)=>a+b,0),fut=k>today;
+  const ev=evOfDay(k),boss=ev.filter(e=>e.kind==='boss').length,ach=ev.filter(e=>e.kind!=='boss').length;
+  let lz='';
+  for(const [app,mn] of Object.entries(day)){let li=lanes.indexOf(app);if(li<0)li=6;const c=li<6?G[app]?.color:'#8a838c';
+   lz+=`<i class="${k===today&&liveApps.has(app)?'live':''}" style="--c:${c};top:${li*6}px;opacity:${(.45+Math.min(mn,240)/240*.55).toFixed(2)}"></i>`}
+  const mk=boss?`<span class="mk"><svg><use href="#i-boss"/></svg>${boss}</span>`:(ach?`<span class="mk" style="color:var(--mute)"><svg><use href="#i-ach"/></svg>${ach}</span>`:'');
+  h+=`<button class="d${k===today?' today':''}${k===sel?' sel':''}" data-k="${k}"${fut?' disabled':''} aria-label="${d}: ${tot?fmtM(tot):'-'}"><span class="n">${d}</span>${tot?`<span class="h">${fmtC(tot)}</span>`:''}${mk}<span class="lanes">${lz}</span></button>`;
+ }
+ const tt=lead+dim;for(let i=0;i<(7-tt%7)%7;i++)h+='<div class="d out"></div>';
+ $('#cal').innerHTML=h;
+ $('#legend').innerHTML=lanes.map(a=>`<span><i class="sw" style="--c:${G[a]?.color}"></i>${esc(G[a]?.name)}</span>`).join('')+(rest.length?`<span><i class="sw" style="--c:#8a838c"></i>${rest.length} ${t('game khác')}</span>`:'')+`<span><svg width="12" height="12" style="color:var(--accent)"><use href="#i-boss"/></svg>${t('boss bạn hạ')}</span>`;
+}
+
+const evIcon=e=>e.kind==='boss'?'boss':e.kind.startsWith('run')?'run':e.kind==='note'?'note':'ach';
+const evLine=e=>`<li class="k-${e.kind}"><svg><use href="#i-${evIcon(e)}"/></svg><span>${fmtT(e.at)} ${esc(e.text)}${e.source?`<span class="src">${esc(e.source)}</span>`:''}</span></li>`;
+function achDelta(g,s){
+ const st=g?.stats;if(!st||!st.total)return '';
+ const end=s.live?nowS():s.end;
+ const mine=st.achievements.filter(a=>a.mine&&a.mineAt>=s.start-300&&a.mineAt<=end+300).length;
+ return mine?t('Achievement của bạn +{0}',mine):'';
+}
+function statDeltaText(g,s){
+ if(!s.statDelta)return '';const lab={};for(const x of g?.stats?.stats||[])lab[x.key]=x.label;
+ return Object.entries(s.statDelta).map(([k,v])=>`${esc(lab[k]||k)} ${v>0?'+':''}${nf.format(v)}`).join(', ');
+}
+
+function renderDay(){
+ const el=$('#day');
+ if(!sel){el.innerHTML=`<p class="empty">${t('Chọn một ngày trên lịch.')}</p>`;return}
+ const [y,m,d]=sel.split('-').map(Number),dt=new Date(y,m-1,d);
+ const ss=sessions().filter(s=>splitByDay(s).some(x=>x[0]===sel)).sort((a,b)=>a.start-b.start);
+ const ev=evOfDay(sel);
+ const tot=ss.reduce((a,s)=>a+(splitByDay(s).find(x=>x[0]===sel)||[0,0])[1],0);
+ const title=dt.toLocaleDateString(LOC(),{weekday:'long',day:'numeric',month:'long'});
+ let h=`<h2>${esc(title.charAt(0).toUpperCase()+title.slice(1))}</h2><p class="muted" style="margin:4px 0 12px">${ss.length?t('{0} lần chơi, tổng {1}',ss.length,fmtM(tot)):t('Không chơi ngày này')}</p>`;
+ // each event goes to the one session of its game it is closest to (inside, or up to 10 min before / 30 min after)
+ const owner=new Map();
+ for(const e of ev){let best=null,bd=Infinity;
+  for(const s of ss){if(s.app!==e.app)continue;const end=s.live?nowS():s.end;if(e.at<s.start-600||e.at>end+1800)continue;
+   const d=e.at<s.start?s.start-e.at:e.at>end?e.at-end:0;if(d<bd){bd=d;best=s}}
+  if(best)owner.set(e,best)}
+ const used=new Set();
+ for(const s of ss){
+  const g=G[s.app]||{name:'App '+s.app,color:'#999'};
+  const end=s.live?nowS():s.end;
+  const sev=ev.filter(e=>owner.get(e)===s);sev.forEach(e=>used.add(e));
+  const ad=achDelta(g,s),sd=statDeltaText(g,s);
+  h+=`<div class="ses"><div class="tm">${fmtT(s.start)}<small>${s.live?t('đang chơi'):s.paused?`${t('đang chơi')} · AFK`:fmtT(s.end)}</small></div><div>
+   <div class="gn"><b data-g="${s.app}"><i class="sw" style="--c:${g.color};margin-right:8px"></i>${esc(g.name)}</b><span class="dur">${fmtM(sessMin(s))}</span></div>
+   <div class="kv">${s.account?`<span>${t('Account')} <b>${esc(acctName(s.account))}</b>${s.acctGuess?' '+t('(suy ra)'):''}</span>`:`<span>${t('Account chưa rõ')}</span>`}${s.slots?.length?`<span>${t('Save')} <b>${esc(s.slots.join(', '))}</b></span>`:''}${s.source?.includes('process')?`<span>${t('ghi trực tiếp')}</span>`:''}${s.abrupt?`<span>${t('dừng đột ngột')}</span>`:''}</div>
+   ${ad?`<div class="kv"><span>${esc(ad)}</span></div>`:''}${sd?`<div class="kv"><span>${t('Chỉ số trong phiên: ')}${sd}</span></div>`:''}
+   ${sev.length?`<ul class="ev">${sev.map(evLine).join('')}</ul>`:''}
+   <div style="margin-top:6px"><button class="btn sm" data-note="${s.app}" data-at="${s.start}">${t('Ghi chú phiên')}</button></div>
+  </div></div>`;
+ }
+ const orphan=ev.filter(e=>!used.has(e));
+ if(orphan.length)h+=`<ul class="ev" style="border-top:1px solid var(--line);padding-top:8px">${orphan.map(evLine).join('')}</ul>`;
+ el.innerHTML=h;
+}
+
+const SORTS={last:['Chơi gần nhất',(a,b)=>b.play.last-a.play.last],hours:['Giờ chơi',(a,b)=>b.play.hours-a.play.hours],month:['Giờ tháng này',(a,b)=>(b.play.monthHours||0)-(a.play.monthHours||0)],
+ sessions:['Số lần chơi',(a,b)=>b.play.sessions-a.play.sessions],ach:['Achievement của bạn',(a,b)=>((b.stats?.mine||0)/(b.stats?.total||1))-((a.stats?.mine||0)/(a.stats?.total||1))],
+ az:['Tên A–Z',(a,b)=>a.name.localeCompare(b.name)],za:['Tên Z–A',(a,b)=>b.name.localeCompare(a.name)],genre:['Thể loại',(a,b)=>(a.genre||'~').localeCompare(b.genre||'~')||a.name.localeCompare(b.name)]};
+const tierBadge=g=>/^Heuristi/.test(g.tier||'')?'H':/^\S+ 2/.test(g.tier||'')?'2':'1';
+function gamesSorted(){
+ const L=new Set((S.live||[]).map(l=>l.app));const cmp=(SORTS[gsort]||SORTS.last)[1];
+ return S.games.filter(g=>(gfilter==='all'||g.installed)&&(!gq||g.name.toLowerCase().includes(gq)||(g.genre||'').toLowerCase().includes(gq))).sort((a,b)=>(L.has(b.id)-L.has(a.id))||cmp(a,b));
+}
+function sortSelect(id){return `<select id="${id}" aria-label="${t('Sắp xếp')}">${Object.entries(SORTS).map(([k,v])=>`<option value="${k}"${k===gsort?' selected':''}>${t('Sắp xếp')}: ${t(v[0])}</option>`).join('')}</select>`}
+function renderGameList(){
+ const gs=gamesSorted();
+ if(!gid||!G[gid])gid=gs[0]?.id;
+ const val=g=>gsort==='sessions'?g.play.sessions:gsort==='month'?fmtH(g.play.monthHours||0)+' '+t('giờ'):gsort==='ach'?`${g.stats?.mine||0}/${g.stats?.total||0}`:gsort==='last'?(g.play.last?fmtD(g.play.last):''):fmtH(g.play.hours)+' '+t('giờ');
+ $('#glist').innerHTML=`<input id="gq" type="search" placeholder="${t('Tìm game')}" value="${esc(gq)}" aria-label="${t('Tìm game')}"><div class="gtools">${sortSelect('gsort')}<div class="row"><button class="btn sm" data-f="inst" aria-pressed="${gfilter==='inst'}">${t('Đã cài')}</button><button class="btn sm" data-f="all" aria-pressed="${gfilter==='all'}">${t('Cả game đã gỡ')}</button></div></div>`+
+  gs.map(g=>`<button class="gi" data-g="${g.id}" aria-current="${g.id===gid}"><i class="sw" style="--c:${g.color}"></i><span>${esc(g.name)}${g.installed?` <span class="tb" title="${esc(g.tier)}">${tierBadge(g)}</span>`:''}</span><small>${g.play.live?t('đang chơi'):esc(val(g))}</small></button>`).join('');
+ const opts=gs.map(g=>`<option value="${g.id}"${g.id===gid?' selected':''}>${esc(g.name)} (${fmtH(g.play.hours)} ${t('giờ')})</option>`).join('');
+ $('.gmobile').innerHTML=`${sortSelect('gsort2')}<select id="gsel" aria-label="${t('Game')}">${opts}</select>`;
+}
+
+function tableHTML(x){
+ return `<div>${x.title?`<h3>${esc(x.title)}</h3>`:''}<div class="scroll"><table><thead><tr>${x.cols.map((c,i)=>`<th class="${x.num?.[i]?'num':''}">${esc(c)}</th>`).join('')}</tr></thead><tbody>${x.rows.map(r=>`<tr>${r.map((c,i)=>`<td class="${x.num?.[i]?'num':''}">${c&&c.__html?c.__html:esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${x.note?`<p class="muted small" style="margin:6px 0 0">${esc(x.note)}</p>`:''}</div>`;
+}
+
+function personaHTML(g){
+ const pe=g.persona,pr=g.profile;
+ return `<div class="sheet"><div class="pgrid"><div>
+  <div class="lab">${t('Phong cách')}</div><div class="t">${esc(pe?.name||t('Chưa rõ phong cách'))}</div>
+  <div class="lab" style="margin-top:8px">${t('Danh hiệu')}: <b>${esc(pr.title)}</b></div>
+  <ul style="grid-template-columns:1fr">${(pe?.evidence||[]).map(e=>`<li class="up"><span style="opacity:1">${esc(e)}</span></li>`).join('')}</ul></div>
+  <div class="axes">${(pe?.axes||[]).map(a=>`<div class="ax${a.hasData?'':' na'}${a.name===pe.name?' top':''}" title="${esc((a.evidence||[]).join('; '))}"><span>${esc(a.name)}</span><span class="tr"><i style="width:${a.hasData?a.score:0}%"></i></span><span class="num">${a.hasData?Math.round(a.score):'—'}</span></div>`).join('')}
+  <p class="small" style="opacity:.7;margin:8px 0 0">${t('Trục mờ là chưa có số liệu. Rê chuột lên trục để xem lý do.')}</p></div></div>
+  <ul>${(pr.traits||[]).map(x=>`<li class="${x.tone}"><b>${esc(x.label)}</b><span>${esc(x.reason)}</span></li>`).join('')}</ul>
+  <div class="basis">${t('Dựa trên: {0}.',esc((pr.basis||[]).join(', ')))}</div></div>`;
+}
+
+function actionHTML(g){
+ if(!g.action?.length)return '';
+ const groups=[...new Set(g.action.map(a=>a.group))];
+ let h=`<h3>${t('Chỉ số chuyên sâu')}</h3><p class="muted small" style="margin:0 0 10px">${t('Mỗi ô ghi rõ nguồn: {0}, {1} hay {2}. Ô viền đứt là game không lưu số này ở chỗ app đọc được.',`<span class="s-save">${t('save file')}</span>`,`<span class="s-manual">${t('nhập tay')}</span>`,`<span class="s-achievement">${t('achievement')}</span>`)}</p>`;
+ for(const gr of groups){
+  h+=`<div class="muted small" style="margin:12px 0 6px;font-weight:600">${esc(gr)}</div><div class="afields">${g.action.filter(a=>a.group===gr).map(a=>`<div class="af${a.source==='none'?' none':''}"><div class="l">${esc(a.label)}${a.source!=='none'?` <span class="s-${a.source}">· ${t(SRCKEY[a.source])}</span>`:''}</div><div class="v">${esc(a.value)}</div>${a.note?`<div class="muted small">${esc(a.note)}</div>`:''}${a.detail?.length?`<ul>${a.detail.slice(0,10).map(d=>`<li>${esc(d.name)}${a.key==='deaths_by_boss'||d.value>1?`: ${nf.format(d.value)} ${t('lần')}`:''}</li>`).join('')}</ul>`:''}</div>`).join('')}</div>`;
+ }
+ return h;
+}
+
+function manualHTML(g){
+ const list=(g.manual||[]).slice().sort((a,b)=>b.at-a.at);
+ return `<h3>${t('Nhập tay và ghi chú')}</h3><div class="row"><button class="btn pri" data-note="${g.id}">${t('Thêm ghi chú hoặc số liệu')}</button><span class="muted small">${t('Dùng cho số game không lưu: chết ở boss nào, bao nhiêu Issen, đang chơi độ khó gì…')}</span></div>
+ ${list.length?`<div class="scroll" style="margin-top:10px"><table><thead><tr><th>${t('Lúc')}</th><th>${t('Loại')}</th><th>${t('Tên')}</th><th class="num">${t('Số lần')}</th><th>${t('Ghi chú')}</th><th></th></tr></thead><tbody>${list.map(e=>`<tr><td>${fmtDT(e.at)}</td><td>${esc((S.manualKinds||[]).find(k=>k.key===e.kind)?.label||e.kind)}</td><td>${esc(e.name||'')}</td><td class="num">${e.count}</td><td>${esc(e.note||'')}</td><td><button class="btn sm" data-delnote="${esc(e.id)}">${t('Xóa')}</button></td></tr>`).join('')}</tbody></table></div>`:''}`;
+}
+
+function savesHTML(g){
+ if(!g.installed)return '';
+ let h=`<h3>${t('Save slot và backup')}</h3>`;
+ if(g.slots?.length)h+=tableHTML({cols:[t('Save slot'),t('Giờ chơi'),t('Lần chơi'),t('Gần nhất')],num:[false,true,true,false],rows:g.slots.map(s=>[s.name,fmtM(s.hours*60),s.sessions,fmtDT(s.last)]),note:t('Phiên chơi được gán cho file save được ghi trong lúc chơi.')});
+ else h+=`<p class="muted small">${t('Chưa gán được phiên nào cho save slot. App sẽ ghi lại từ lần chơi tới.')}</p>`;
+ h+=`<div class="row" style="margin:12px 0"><button class="btn" data-bk="${g.id}">${t('Backup ngay')}</button><button class="btn" data-openbk="${g.id}">${t('Mở thư mục backup')}</button><span class="muted small">${t('{0} file save đang theo dõi, {1} bản backup.',g.saveFiles,g.backupCount)}</span></div>`;
+ if(g.backups?.length)h+=`<div class="scroll"><table><thead><tr><th>${t('Lúc tạo')}</th><th>${t('Lý do')}</th><th>${t('Slot')}</th><th class="num">${t('File')}</th><th class="num">${t('Dung lượng')}</th><th></th></tr></thead><tbody>${g.backups.map(b=>`<tr><td>${fmtDT(b.created)}</td><td>${esc(b.reason)}</td><td>${esc((b.slots||[]).join(', '))}</td><td class="num">${b.files?.length||0}</td><td class="num">${fmtMB(b.bytes)}</td><td><button class="btn sm" data-restore="${g.id}" data-id="${esc(b.id)}">${t('Khôi phục')}</button></td></tr>`).join('')}</tbody></table></div>`;
+ h+=`<details style="margin-top:12px"><summary class="muted">${t('Thư mục save ({0})',g.saveDirs?.length||0)}</summary><div style="margin-top:8px">${(g.saveDirs||[]).map(d=>`<div class="row" style="padding:4px 0"><code class="small">${esc(d.path)}</code><span class="chip">${d.auto?t('tự phát hiện'):t('bạn thêm')}</span><button class="btn sm" data-rmdir="${g.id}" data-path="${esc(d.path)}">${t('Bỏ')}</button></div>`).join('')}
+ <div class="row" style="margin-top:8px"><input type="text" id="newdir" placeholder="${t('Dán đường dẫn thư mục save')}" style="flex:1;min-width:220px"><button class="btn" data-adddir="${g.id}">${t('Thêm thư mục')}</button></div></div></details>`;
+ return h;
+}
+
+function achHTML(g){
+ const st=g.stats,p=g.play;if(!st||!st.total)return '';
+ const mineStat={};for(const x of st.stats||[])mineStat[x.key]=x.mine;
+ let h=`<h3>${t('Achievement')}</h3><div style="--c:${g.color}"><div class="meter"><i class="m" style="width:${st.mine/st.total*100}%"></i></div>
+  <div class="prog"><span>${t('Của bạn {0}/{1} ({2}%)',`<b>${st.mine}</b>`,st.total,Math.round(st.mine/st.total*100))}</span></div></div>`;
+ if(st.mine===0&&p.hours>=3)h+=`<p class="muted small">${t('Bạn chơi {0} giờ mà chưa mở achievement nào: game có thể không ghi achievement khi chơi offline.',fmtH(p.hours))}</p>`;
+ h+=`<p class="muted small">${t('Steam không báo lại achievement đã mở sẵn trên account, nên nếu bạn làm lại thì tự đánh dấu ở đây.')}</p>`;
+ h+=`<div class="cats">${[['all','Tất cả'],['mine','Của bạn'],['lock','Chưa làm']].map(([k,l])=>`<button class="btn sm" data-af="${k}" aria-pressed="${achFilter===k}">${t(l)}</button>`).join('')}</div>`;
+ for(const c of CATORDER){
+  const list=st.achievements.filter(a=>a.cat===c).filter(a=>achFilter==='all'||(achFilter==='mine'&&a.mine)||(achFilter==='lock'&&!a.mine));
+  if(!list.length)continue;
+  h+=`<h3 style="font-size:20px">${esc(catName(c))} <span class="muted" style="font-size:16px">${t('{0} của bạn',list.filter(a=>a.mine).length+'/'+list.length)}</span></h3><div class="achs">${list.map(a=>{
+   const prog=!a.mine&&a.progStat&&a.progMax?`<p>${t('Bộ đếm của bạn: {0}/{1}',nf.format(mineStat[a.progStat]||0),nf.format(a.progMax))}</p>`:'';
+   const chip=a.mine?`<span class="st mine">${t('Của bạn')} ${fmtD(a.mineAt)} · ${t(MINESRC[a.mineSrc]||'')}</span>`:`<span class="st lock">${t('Chưa làm')}</span>`;
+   const btn=a.mine?(a.mineSrc==='manual'?`<button class="btn sm" data-claim="${esc(a.api)}" data-on="0">${t('Bỏ đánh dấu')}</button>`:''):`<button class="btn sm" data-claim="${esc(a.api)}" data-on="1">${t('Tôi đã làm được')}</button>`;
+   if(a.hidden&&!a.mine)return `<div class="ach"><b>${t('Achievement ẩn')}</b>${chip}<details class="hid" style="grid-column:1/-1"><summary>${t('Xem (có thể spoil)')}</summary><p>${esc(a.name)}: ${esc(a.desc)}</p></details><div class="abtn">${btn}</div></div>`;
+   return `<div class="ach"><b>${esc(a.name)}</b>${chip}<p>${esc(a.desc)}</p>${prog}<div class="abtn">${btn}</div></div>`}).join('')}</div>`;
+ }
+ return h;
+}
+
+function renderSheet(){
+ const g=G[gid];if(!g){$('#gsheet').innerHTML='';return}
+ const p=g.play,st=g.stats;
+ let h=`<div class="ghead"><h2><i class="sw" style="--c:${g.color};width:14px;height:14px;margin-right:10px;vertical-align:4px"></i>${esc(g.name)}</h2>${g.genre?`<span class="chip">${esc(g.genre)}</span>`:''}${p.live?`<span class="chip live">${t('Đang chơi')}</span>`:''}${!g.installed?`<span class="chip">${t('Đã gỡ')}</span>`:''}<span class="chip">${esc(g.tier)}</span></div>`;
+ h+=`<div class="grid4">
+  <div class="fig"><b>${fmtH(p.hours)}</b><span>${t('giờ trên PC')}</span><small>${t('{0} lần chơi',p.sessions)}</small></div>
+  <div class="fig"><b>${fmtH(p.monthHours||0)}</b><span>${t('giờ tháng này')}</span><small>${t('mỗi lần {0}',fmtM(p.avgMin))}</small></div>
+  <div class="fig"><b>${p.streak||0}</b><span>${t('ngày liên tiếp dài nhất')}</span><small>${p.curStreak?t('đang chuỗi {0} ngày',p.curStreak):t('{0} ngày có chơi',p.daysActive)}</small></div>
+  <div class="fig"><b>${p.last?fmtD(p.last):'—'}</b><span>${t('lần cuối')}</span><small>${p.last?fmtT(p.last):''}</small></div></div>`;
+ h+=personaHTML(g);
+ if(g.profile.missing)h+=`<p class="note">${esc(g.profile.missing)}</p>`;
+ h+=actionHTML(g);
+ if(g.installed)h+=manualHTML(g);
+ const d=g.deep;
+ if(d){
+  h+=`<h3>${t('Từ save game')}</h3><p class="muted small" style="margin:0">${esc(d.source)}</p>`;
+  if(d.figs?.length)h+=`<div class="grid4">${d.figs.map(f=>`<div class="fig"><b>${esc(f.value)}</b><span>${esc(f.label)}</span><small>${esc(f.note||'')}</small></div>`).join('')}</div>`;
+  h+=`<div class="tables">${(d.tables||[]).map(tableHTML).join('')}</div>`;
+  for(const n of d.notes||[])h+=`<p class="muted small">${esc(n)}</p>`;
+ } else if(g.heur?.hits?.length){
+  h+=tableHTML({title:t('Tự quét file save (heuristic)'),cols:[t('Khóa'),t('Giá trị'),t('File')],num:[false,true,false],rows:g.heur.hits.slice(0,30).map(x=>[x.key,x.value,x.file]),note:t('Các khóa có tên giống death, boss, quest, ending, difficulty… tìm thấy trong save đọc được. Ý nghĩa chính xác tùy từng game.')});
+ }
+ h+=savesHTML(g);
+ if(st&&st.stats?.length){
+  const rows=st.stats.filter(s=>s.value||s.mine).map(s=>[s.label,nf.format(s.value)+(s.max?` / ${nf.format(s.max)}`:''),s.mine?'+'+nf.format(s.mine):'—']);
+  if(rows.length)h+=tableHTML({title:t('Chỉ số Steam'),cols:[t('Chỉ số'),t('Giá trị trên account'),t('Của bạn từ khi app chạy')],num:[false,true,true],rows,note:t('Account dùng chung nên giá trị gồm cả của người khác; cột cuối chỉ cộng phần tăng lúc bạn đang chơi.')});
+ }
+ h+=achHTML(g);
+ $('#gsheet').innerHTML=h;
+}
+
+function renderProfile(){
+ const o=S.overall,max=Math.max(...o.hourBins,1),wmax=Math.max(...o.weekBins,1);
+ const q=pq.trim().toLowerCase();
+ const gs=S.games.filter(g=>g.play.hours>=1).filter(g=>!q||g.name.toLowerCase().includes(q)||(g.genre||'').toLowerCase().includes(q)||(g.persona?.name||'').toLowerCase().includes(q)).sort((a,b)=>b.play.hours-a.play.hours);
+ const genres=[...new Set(S.games.filter(g=>g.play.hours>=1&&g.genre).map(g=>g.genre))].sort();
+ const unk=t('Chưa rõ phong cách');
+ const wk=[...Array(7)].map((_,i)=>new Date(2024,0,1+i).toLocaleDateString(LOC(),{weekday:'long'}));
+ let h=`<div class="sheet"><div class="lab">${t('Tổng thể, {0} giờ trên {1} game',fmtH(o.hours),S.games.filter(g=>g.play.hours>0).length)}</div><div class="t">${esc(o.title||'')}</div><ul>${o.traits.map(x=>`<li class="${x.tone}"><b>${esc(x.label)}</b><span>${esc(x.reason)}</span></li>`).join('')}</ul></div>`;
+ h+=`<div class="two" style="margin-top:20px"><div><h3>${t('Giờ trong ngày bạn hay chơi')}</h3><div class="hbars">${o.hourBins.map((v,i)=>`<i style="height:${v/max*100}%" title="${i}h: ${fmtH(v)}"></i>`).join('')}</div><div class="hlab">${o.hourBins.map((v,i)=>`<span>${i%3===0?i:''}</span>`).join('')}</div>
+  <h3>${t('Theo ngày trong tuần')}</h3><div class="rows">${wk.map((n,i)=>`<div class="r"><span>${esc(n)}</span><i style="width:${o.weekBins[i]/wmax*100}%"></i><span class="num">${fmtH(o.weekBins[i])}h</span></div>`).join('')}</div></div>
+  <div><h3>${t('Thể loại')}</h3><div class="rows">${o.genres.map(x=>`<div class="r"><span>${esc(x.name)}</span><i style="width:${x.value/o.genres[0].value*100}%"></i><span class="num">${fmtH(x.value)}h</span></div>`).join('')}</div></div></div>`;
+ h+=`<h3>${t('Từng game')}</h3><div class="row" style="margin-bottom:12px"><input type="search" id="pq" value="${esc(pq)}" placeholder="${t('Tìm tên game hoặc thể loại')}" style="flex:1;min-width:220px"><select id="pgenre"><option value="">${t('Tất cả thể loại')}</option>${genres.map(x=>`<option${x.toLowerCase()===q?' selected':''}>${esc(x)}</option>`).join('')}</select></div>`;
+ h+=gs.length?`<div class="cards">${gs.map(g=>{const has=g.persona?.name&&g.persona.name!==unk;return `<button class="pc" data-g="${g.id}"><div class="nm"><i class="sw" style="--c:${g.color}"></i>${esc(g.name)}, ${fmtH(g.play.hours)} ${t('giờ')}${g.genre?` · ${esc(g.genre)}`:''}</div><div class="tt">${esc(has?g.persona.name:g.profile.title)}</div>${has?`<div class="dh">${esc(g.profile.title)}</div>`:''}${(has?g.persona.evidence:(g.profile.traits||[]).map(x=>x.label+'. '+x.reason)).slice(0,2).map(x=>`<div class="tr muted">${esc(x)}</div>`).join('')}</button>`}).join('')}</div>`:`<p class="empty">${t('Không có game nào khớp.')}</p>`;
+ const keep=document.activeElement?.id==='pq';
+ $('#v-hoso').innerHTML=h;
+ if(keep){const i=$('#pq');i.focus();i.setSelectionRange(i.value.length,i.value.length)}
+}
+
+function renderSettings(){
+ const c=S.config||{};
+ const inst=S.games.filter(g=>g.installed).sort((a,b)=>a.name.localeCompare(b.name));
+ const ac=S.antiCheat||[];
+ let h=`<div class="set"><div class="card"><h3>${t('Thư mục')}</h3>
+  <div class="form" style="grid-template-columns:1fr"><label>${t('Thư mục Steam')}<input type="text" id="cfsteam" value="${esc(c.steamPath||'')}" placeholder="${esc(S.steamPath)}"></label>
+  <label>${t('Thêm thư mục Documents khác (mỗi dòng một thư mục)')}<textarea id="cfdocs">${esc((c.extraDocs||[]).join('\n'))}</textarea></label></div>
+  <p class="muted small">${t('Đang dùng: Steam ở {0}; Documents: {1}. App tự quét thêm AppData\\Local, LocalLow, Roaming và Saved Games.',`<code>${esc(S.steamPath)}</code>`,(S.documents||[]).map(d=>`<code>${esc(d)}</code>`).join(', '))}</p>
+  <div class="row"><button class="btn pri" id="cfsave">${t('Lưu thư mục')}</button><button class="btn" id="refresh">${t('Quét lại ngay')}</button></div>
+  <h3>${t('Ngủ máy và AFK')}</h3><p class="muted small">${t('Khi PC ngủ hoặc ngủ đông, khoảng đó tự bị trừ khỏi giờ chơi ({0} lần đã trừ).',S.gaps||0)}</p>
+  <div class="row"><label class="row"><input type="checkbox" id="cfafk"${c.afkEnabled?' checked':''}> ${t('Trừ thời gian AFK')}</label></div>
+  <div class="row small muted" style="margin-top:6px">${t('Không thao tác bàn phím, chuột, tay cầm Xbox quá')} <input type="number" id="cfafkmin" min="3" max="120" value="${c.afkMinutes||15}" style="width:5em"> ${t('phút thì tạm dừng tính giờ.')}</div>
+  <h3>${t('Backup')}</h3>
+  <div class="row small">${t('Giữ tối đa')} <input type="number" id="cfkeep" min="3" max="200" value="${c.backupKeep||20}" style="width:5em"> ${t('bản mỗi game')}</div>
+  <div class="row small" style="margin-top:6px">${t('Giới hạn tổng')} <input type="number" id="cfmax" min="1" max="500" value="${Math.round((c.backupMaxMB||5120)/1024)}" style="width:5em"> GB</div>
+  <p class="muted small">${t('Đang dùng {0} cho {1} bản.',fmtMB(S.backupBytes||0),S.backupFiles||0)} ${t('Backup tự chạy khi bạn đóng game, bỏ qua nếu save không đổi (so SHA-256). Trước mỗi lần khôi phục, app tự lưu bản hiện tại thành pre_restore.')}</p>
+  <button class="btn pri" id="cfsave2">${t('Lưu cài đặt')}</button></div>
+  <div class="card"><h3>${t('Chạy ngầm')}</h3>
+  <div class="row" style="margin-bottom:10px"><button class="btn" id="auto" aria-pressed="${S.autostart}">${t('Tự chạy cùng Windows')}</button>
+  <select id="cftheme"><option value="dark"${(c.theme||'dark')==='dark'?' selected':''}>${t('Giao diện tối')}</option><option value="light"${c.theme==='light'?' selected':''}>${t('Giao diện sáng')}</option><option value="auto"${c.theme==='auto'?' selected':''}>${t('Theo Windows')}</option></select></div>
+  <p class="muted small">${t('App nằm dưới khay hệ thống cạnh đồng hồ. Bấm vào icon để mở bảng này, chuột phải để thoát.')} ${S.procWatch?t('Đang theo dõi tiến trình game mỗi 4 giây, kể cả game chạy thẳng file .exe.'):''}</p>
+  <h3>${t('Tầng 3: telemetry trực tiếp')}</h3>
+  <p class="muted small">${t('Chỗ cắm sẵn cho module đọc log hoặc bộ nhớ (chỉ đọc) của game offline không có anti-cheat. Bản này chưa có module nào nên tùy chọn đang tắt.')}</p>
+  <p class="small">${ac.length?t('Anti-cheat đang chạy: {0}. Tầng 3 bị khóa.',esc(ac.join(', '))):t('Không thấy anti-cheat nào đang chạy.')}</p>
+  <button class="btn" disabled>${t('Telemetry: tắt')}</button>
+  <h3>${t('Dữ liệu')}</h3>
+  <div class="row"><a class="btn" href="/api/export" download>${t('Xuất cấu hình')}</a><a class="btn" href="/api/export?full=1" download>${t('Xuất toàn bộ dữ liệu')}</a><label class="btn" for="impfile">${t('Nhập file')}</label><input type="file" id="impfile" accept=".json,application/json" hidden><button class="btn" id="opendata">${t('Mở thư mục dữ liệu')}</button><button class="btn" id="quit">${t('Tắt app')}</button></div>
+  <h3>${t('Nhật ký hệ thống')}</h3><button class="btn" id="showlog">${t('Xem log')}</button><pre id="logbox" hidden></pre></div></div>`;
+ h+=tableHTML({title:t('Mức hỗ trợ đọc dữ liệu từng game'),cols:[t('Game'),t('Tầng'),t('Định dạng save'),t('File save'),t('Thư mục save'),t('Giờ chơi')],num:[false,false,false,true,true,true],
+  rows:inst.map(g=>[{__html:`<button class="btn sm" data-g="${g.id}" style="justify-content:flex-start">${esc(g.name)}</button>`},g.tier,g.formats||t('chưa thấy file'),g.saveFiles,(g.saveDirs||[]).length,fmtH(g.play.hours)]),
+  note:t('Tầng 1: giờ chơi và achievement. Tầng 2: plugin đọc riêng save game đó. Heuristic: tự tìm khóa trong save đọc được (JSON, XML, INI, Unreal). File mã hóa như DSSS của Onimusha cần plugin riêng.')});
+ $('#v-caidat').innerHTML=h;
+}
+
+function noteDialog(app,at){
+ const g=G[app];const d=new Date((at||nowS())*1000);const local=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+ $('#dlgbody').innerHTML=`<h2 style="font-size:28px">${t('Ghi chú cho {0}',esc(g?.name||app))}</h2><p class="muted small">${t('Số liệu nhập tay được dùng cho khung chỉ số và phong cách chơi, và luôn gắn nhãn "Nhập tay".')}</p>
+ <form id="nform" class="form" style="grid-template-columns:1fr 1fr">
+  <label>${t('Loại')}<select id="nkind">${(S.manualKinds||[]).map(k=>`<option value="${k.key}">${esc(k.label)}</option>`).join('')}</select></label>
+  <label>${t('Số lần')}<input type="number" id="ncount" min="1" value="1"></label>
+  <label style="grid-column:1/-1">${t('Tên boss / ending / độ khó (nếu có)')}<input type="text" id="nname"></label>
+  <label style="grid-column:1/-1">${t('Lúc')}<input type="datetime-local" id="nat" value="${local}"></label>
+  <label style="grid-column:1/-1">${t('Ghi chú')}<textarea id="nnote"></textarea></label>
+  <div class="row" style="grid-column:1/-1;justify-content:flex-end"><button type="button" class="btn" id="ncancel">${t('Hủy')}</button><button type="submit" class="btn pri">${t('Lưu')}</button></div></form>`;
+ const dlg=$('#dlg');dlg.showModal();
+ $('#ncancel').onclick=()=>dlg.close();
+ $('#nform').onsubmit=async e=>{e.preventDefault();const at=Math.floor(new Date($('#nat').value).getTime()/1000)||Math.floor(nowS());
+  const ok=await api('/api/manual',{app,kind:$('#nkind').value,count:parseInt($('#ncount').value)||1,name:$('#nname').value.trim(),note:$('#nnote').value.trim(),at});if(ok)dlg.close()};
+}
+function restoreDialog(app,id){
+ const g=G[app],b=(g.backups||[]).find(x=>x.id===id);
+ $('#dlgbody').innerHTML=`<h2 style="font-size:28px">${t('Khôi phục save?')}</h2><p>${t('Bản backup lúc {0} ({1}) sẽ ghi đè {2} file save hiện tại của {3}.',`<b>${fmtDT(b.created)}</b>`,esc(b.reason),b.files.length,`<b>${esc(g.name)}</b>`)}</p>
+ <p class="muted small">${t('Trước khi ghi đè, app tự backup bản hiện tại để bạn quay lại được. Hãy tắt game trước. Nếu game dùng Steam Cloud, Steam có thể hỏi chọn bản local hay bản cloud ở lần mở tới: chọn bản local.')}</p>
+ <ul class="small">${b.files.map(f=>`<li><code>${esc(f.path)}</code></li>`).join('')}</ul>
+ <div class="row" style="justify-content:flex-end"><button class="btn" id="rcancel">${t('Hủy')}</button><button class="btn pri" id="rok">${t('Khôi phục')}</button></div>`;
+ const dlg=$('#dlg');dlg.showModal();$('#rcancel').onclick=()=>dlg.close();
+ $('#rok').onclick=async()=>{const ok=await api(`/api/restore?app=${encodeURIComponent(app)}&id=${encodeURIComponent(id)}`);if(ok)dlg.close()};
+}
+
+function setView(v){
+ view=v;for(const b of document.querySelectorAll('.tabs button'))b.setAttribute('aria-selected',b.dataset.v===v);
+ for(const x of ['lich','game','hoso','caidat'])$('#v-'+x).hidden=v!==x;$('#mnav').style.display=v==='lich'?'':'none';
+ const hs=v==='game'&&gid?`#game-${gid}`:'#'+v;if(location.hash!==hs)history.replaceState(null,'',hs);
+ render();
+}
+function render(){
+ if(!S)return;renderHead();
+ if(view==='lich'){renderFilters();renderCal();renderDay()}
+ if(view==='game'){renderGameList();renderSheet()}
+ if(view==='hoso')renderProfile();
+ if(view==='caidat')renderSettings();
+}
+function openGame(id){gid=id;achFilter='all';setView('game');window.scrollTo({top:0})}
+function saveSettings(){return api('/api/config',{...S.config,steamPath:$('#cfsteam').value.trim(),extraDocs:$('#cfdocs').value.split('\n').map(x=>x.trim()).filter(Boolean),
+ afkEnabled:$('#cfafk').checked,afkMinutes:parseInt($('#cfafkmin').value)||15,backupKeep:parseInt($('#cfkeep').value)||20,backupMaxMB:(parseInt($('#cfmax').value)||5)*1024})}
+
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('button,a');if(!b)return;const ds=b.dataset;
+ if(ds.v)return setView(ds.v);
+ if(ds.k&&!b.disabled){sel=ds.k;renderCal();renderDay();return}
+ if(ds.g)return openGame(ds.g);
+ if(ds.f){gfilter=ds.f;renderGameList();return}
+ if(ds.af){achFilter=ds.af;renderSheet();return}
+ if(ds.note)return noteDialog(ds.note,ds.at?+ds.at:0);
+ if(ds.delnote)return api('/api/manual/delete?id='+encodeURIComponent(ds.delnote));
+ if(ds.bk)return api('/api/backup-now?app='+ds.bk);
+ if(ds.openbk)return api('/api/open-backups?app='+ds.openbk);
+ if(ds.restore)return restoreDialog(ds.restore,ds.id);
+ if(ds.claim)return api(`/api/claim?app=${gid}&api=${encodeURIComponent(ds.claim)}&on=${ds.on}`);
+ if(ds.rmdir)return api(`/api/savedir?op=remove&app=${ds.rmdir}&path=${encodeURIComponent(ds.path)}`);
+ if(ds.adddir){const p=$('#newdir').value.trim();if(p)api(`/api/savedir?op=add&app=${ds.adddir}&path=${encodeURIComponent(p)}`);return}
+ switch(b.id){
+  case 'prev':month=new Date(month.getFullYear(),month.getMonth()-1,1);sel=null;return render();
+  case 'next':month=new Date(month.getFullYear(),month.getMonth()+1,1);sel=null;return render();
+  case 'auto':{const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);return api('/api/autostart?on='+(on?1:0))}
+  case 'refresh':return api('/api/refresh');
+  case 'opendata':return api('/api/open-data');
+  case 'cfsave':case 'cfsave2':return saveSettings();
+  case 'demobtn':demo=!demo;try{localStorage.setItem('gl-demo',demo?'1':'0')}catch(x){}S=null;sel=null;month=null;return load();
+  case 'showlog':{const box=$('#logbox');if(box.hidden){box.textContent=await (await fetch('/api/log')).text();box.hidden=false;b.textContent=t('Ẩn log');box.scrollTop=box.scrollHeight}else{box.hidden=true;b.textContent=t('Xem log')}return}
+  case 'quit':await api('/api/quit');document.body.innerHTML=`<div class="band"><h2>${t('GameLog đã tắt.')}</h2><p class="muted">${t('Mở lại GameLog.exe để tiếp tục ghi lại lúc bạn chơi.')}</p></div>`;return;
+ }
+});
+document.addEventListener('change',async e=>{
+ const x=e.target;
+ if(x.id==='gsel')return openGame(x.value);
+ if(x.id==='gsort'||x.id==='gsort2'){gsort=x.value;try{localStorage.setItem('gl-sort',gsort)}catch(er){}return renderGameList()}
+ if(x.id==='fgame'){fGame=x.value;fAcct='';return render()}
+ if(x.id==='facct'){fAcct=x.value;return render()}
+ if(x.id==='pgenre'){pq=x.value;return renderProfile()}
+ if(x.id==='langsel'){LANG=x.value;nf=new Intl.NumberFormat(LOC(),{maximumFractionDigits:1});render();await api('/api/config',{...S.config,lang:x.value});return load()}
+ if(x.id==='cftheme'){document.documentElement.dataset.theme=x.value;return api('/api/config',{...S.config,theme:x.value})}
+ if(x.id==='impfile'&&x.files[0]){try{const j=JSON.parse(await x.files[0].text());await api('/api/import',j)}catch(er){toast(t('File không đọc được'))}}
+});
+document.addEventListener('input',e=>{
+ if(e.target.id==='gq'){gq=e.target.value.toLowerCase();renderGameList();const i=$('#gq');i.focus();i.setSelectionRange(i.value.length,i.value.length)}
+ if(e.target.id==='pq'){pq=e.target.value;renderProfile()}
+});
+
+async function load(){
+ try{
+  const r=await fetch('/api/state'+(demo?'?demo=1':''),{cache:'no-store'});const st=await r.json();if(!st)return;S=st;
+  LANG=S.lang||S.config?.lang||'en';nf=new Intl.NumberFormat(LOC(),{maximumFractionDigits:1});
+  G={};for(const g of S.games)G[g.id]=g;
+  if(!month){const n=new Date();month=new Date(n.getFullYear(),n.getMonth(),1)}
+  if(!sel){const k=key(new Date());const days=new Set();for(const s of S.sessions)for(const [d] of splitByDay(s))days.add(d);sel=days.has(k)?k:[...days].filter(d=>d<=k).sort().pop()||k;
+   const [yy,mm]=sel.split('-').map(Number);if(mm-1!==month.getMonth()||yy!==month.getFullYear())month=new Date(yy,mm-1,1)}
+  if($('#dlg').open)return renderHead();
+  const focusId=document.activeElement?.id;render();if(focusId&&$('#'+focusId)&&focusId!=='pq')$('#'+focusId).focus();
+ }catch(e){$('#sub').textContent=t('Không đọc được dữ liệu từ GameLog. App có đang chạy không?')}
+}
+const h0=location.hash.slice(1);
+if(h0.startsWith('game-')){gid=h0.slice(5);view='game'}else if(['lich','game','hoso','caidat'].includes(h0))view=h0;
+setView(view);
+load();
+try{const es=new EventSource('/api/events');es.onmessage=()=>{if(!demo)load()}}catch(e){}
+setInterval(()=>{for(const c of document.querySelectorAll('.clock'))c.textContent=fmtClock(liveSec(+c.dataset.active,c.dataset.afk==='1'))},1000);
+setInterval(()=>{if(S&&S.live?.length&&!$('#dlg').open&&view==='lich')renderDay()},60000);
+}
+</script>
+</body>
+</html>
