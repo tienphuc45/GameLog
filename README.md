@@ -231,7 +231,7 @@ GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o G
 
 The code also builds and runs on Linux/macOS (without tray and Windows-specific parts), which is handy for `--demo` and tests.
 
-**Releases** are built by GitHub Actions: push a tag like `v1.3.0` and the workflow in `.github/workflows/release.yml` tests, builds and attaches `GameLog.exe` to a new release.
+**Releases** are built by GitHub Actions: publish a new release (for example tag `v1.3.0`) on GitHub and the workflow in `.github/workflows/release.yml` tests the code, builds `GameLog.exe` and attaches it to that release.
 
 ---
 
