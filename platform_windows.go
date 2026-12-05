@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -103,12 +104,12 @@ func openFolder(p string) {
 const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
 
 func AutostartEnabled() bool {
-	return regString(runKey, "GameLog") != ""
+	return regString(runKey, runValueName()) != ""
 }
 
 func SetAutostart(on bool) error {
 	if !on {
-		return regDelete(runKey, "GameLog")
+		return regDelete(runKey, runValueName())
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -117,7 +118,7 @@ func SetAutostart(on bool) error {
 	if selfPath != "" {
 		exe = selfPath
 	}
-	return regSetString(runKey, "GameLog", `"`+exe+`" --background`)
+	return regSetString(runKey, runValueName(), `"`+exe+`" --background`)
 }
 
 // selfPath is where this exe lives after replaceOldExes renamed it (os.Executable may still report the old name).
@@ -131,13 +132,23 @@ func replaceOldExes() {
 		return
 	}
 	dir := filepath.Dir(self)
+	// one name for every launcher: pins, autostart and the desktop shortcut all point at GameLog.exe
+	target := filepath.Join(dir, "GameLog.exe")
+	// copies moved aside by an earlier update: they go once their process has exited
+	if old, _ := filepath.Glob(filepath.Join(dir, "GameLog.old*.exe")); len(old) > 0 {
+		for _, o := range old {
+			_ = os.Remove(o)
+		}
+	}
+	newer := false // a newer copy sits next to this one: the stable name must not go back to an older build
 	ms, _ := filepath.Glob(filepath.Join(dir, "*.exe"))
 	for _, m := range ms {
-		if strings.EqualFold(m, self) || !reGameLogExe.MatchString(filepath.Base(m)) {
+		if strings.EqualFold(m, self) || strings.EqualFold(m, target) || !reGameLogExe.MatchString(filepath.Base(m)) {
 			continue
 		}
 		if v := exeVersion(m); v != "" && versionLess(Version, v) {
-			continue // a newer copy: keep it
+			newer = true // a newer copy: keep it
+			continue
 		}
 		var rerr error
 		for i := 0; i < 20; i++ { // the old process may still be exiting
@@ -156,10 +167,20 @@ func replaceOldExes() {
 	if err := os.Remove(filepath.Join(dir, "CapNhat.bat")); err == nil {
 		log.Printf("deleted old CapNhat.bat")
 	}
-	target := filepath.Join(dir, "GameLog.exe")
-	if !strings.EqualFold(self, target) {
+	if !newer && !strings.EqualFold(self, target) {
+		// An older GameLog.exe can still be running (pinned, or started with Windows). Windows lets a running
+		// exe be renamed but not deleted or overwritten, so that copy is moved aside and this one takes its name.
+		if v := exeVersion(target); v == "" || versionLess(v, Version) {
+			if _, err := os.Stat(target); err == nil {
+				aside := filepath.Join(dir, "GameLog.old-"+strconv.FormatInt(time.Now().UnixNano(), 36)+".exe")
+				if err := os.Rename(target, aside); err != nil {
+					log.Printf("could not move the old GameLog.exe aside: %v", err)
+				} else {
+					_ = os.Remove(aside) // gone at once when the old copy has exited; otherwise the next start removes it
+				}
+			}
+		}
 		if _, err := os.Stat(target); os.IsNotExist(err) {
-			// Windows lets a running exe be renamed (not deleted)
 			if err := os.Rename(self, target); err == nil {
 				log.Printf("renamed %s to GameLog.exe", filepath.Base(self))
 				self = target
@@ -174,11 +195,13 @@ func replaceOldExes() {
 	}
 }
 
-// killOlderGameLogs ends GameLog processes of an older version that did not quit when asked.
+// killOlderGameLogs ends GameLog processes of an older version that did not quit when asked. Only copies in
+// this exe's own folder: a GameLog elsewhere (the personal one next to a shared copy) is another app.
 func killOlderGameLogs() {
 	me := uint32(os.Getpid())
+	dir := filepath.Dir(exePath())
 	for _, p := range listProcesses() {
-		if p.PID == me || !reGameLogExe.MatchString(filepath.Base(p.Path)) {
+		if p.PID == me || !reGameLogExe.MatchString(filepath.Base(p.Path)) || !strings.EqualFold(filepath.Dir(p.Path), dir) {
 			continue
 		}
 		if v := exeVersion(p.Path); v != "" && !versionLess(v, Version) {

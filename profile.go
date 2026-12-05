@@ -435,13 +435,15 @@ type Overall struct {
 }
 
 type NameVal struct {
-	Name  string  `json:"name"`
-	Value float64 `json:"value"`
+	Name  string    `json:"name"`
+	Value float64   `json:"value"`
+	Games []NameVal `json:"games,omitempty"` // genres only: app ID and hours, most played first
 }
 
 func BuildOverall(ss []Session, games map[string]bool, names map[string]string) Overall {
 	var o Overall
 	genre := map[string]float64{}
+	byGenre := map[string]map[string]float64{} // genre -> app -> hours, for the per-genre breakdown
 	for _, s := range ss {
 		if !games[s.App] {
 			continue
@@ -454,6 +456,10 @@ func BuildOverall(ss []Session, games map[string]bool, names map[string]string) 
 			g = "Khác"
 		}
 		genre[g] += h
+		if byGenre[g] == nil {
+			byGenre[g] = map[string]float64{}
+		}
+		byGenre[g][s.App] += h
 		// spread minutes across hour-of-day bins
 		for t := s.Start; t < s.End; t += 600 {
 			lt := time.Unix(t, 0)
@@ -466,7 +472,17 @@ func BuildOverall(ss []Session, games map[string]bool, names map[string]string) 
 		}
 	}
 	for k, v := range genre {
-		o.Genres = append(o.Genres, NameVal{k, v})
+		nv := NameVal{Name: k, Value: v}
+		for app, h := range byGenre[k] {
+			nv.Games = append(nv.Games, NameVal{Name: app, Value: h})
+		}
+		sort.Slice(nv.Games, func(i, j int) bool {
+			if nv.Games[i].Value != nv.Games[j].Value {
+				return nv.Games[i].Value > nv.Games[j].Value
+			}
+			return nv.Games[i].Name < nv.Games[j].Name
+		})
+		o.Genres = append(o.Genres, nv)
 	}
 	sort.Slice(o.Genres, func(i, j int) bool { return o.Genres[i].Value > o.Genres[j].Value })
 	o.Genres = localGenres(o.Genres)
@@ -511,7 +527,7 @@ func fmtDur(m float64) string {
 func localGenres(gs []NameVal) []NameVal {
 	out := make([]NameVal, len(gs))
 	for i, g := range gs {
-		out[i] = NameVal{T(g.Name), g.Value}
+		out[i] = NameVal{Name: T(g.Name), Value: g.Value, Games: g.Games}
 	}
 	return out
 }

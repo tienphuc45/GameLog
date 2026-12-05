@@ -158,7 +158,9 @@ func BuildActionStats(app string, deep *Deep, gs *GameStats, manual []ManualEntr
 		mk("deaths_road", "death_road")
 		mk("deaths_boss", "death_boss")
 		mk("deaths_training", "death_training")
-		mk("issen", "issen")
+		if app == "2638890" { // Issen exists only in Onimusha: Way of the Sword
+			mk("issen", "issen")
+		}
 		mk("parry_normal", "parry_normal")
 		mk("parry_boss", "parry_boss")
 		mk("heals", "heal")
@@ -166,7 +168,7 @@ func BuildActionStats(app string, deep *Deep, gs *GameStats, manual []ManualEntr
 			x := f["deaths_by_boss"]
 			x.has, x.Source = true, "manual"
 			for k, v := range byBoss {
-				x.Detail = append(x.Detail, NameVal{k, v})
+				x.Detail = append(x.Detail, NameVal{Name: k, Value: v})
 			}
 			sort.Slice(x.Detail, func(i, j int) bool { return x.Detail[i].Value > x.Detail[j].Value })
 			x.Value = fmt.Sprintf("%d boss", len(byBoss))
@@ -234,7 +236,7 @@ func BuildActionStats(app string, deep *Deep, gs *GameStats, manual []ManualEntr
 			set(k, "achievement", float64(x.mine), val)
 			if k == "bosses" {
 				for _, n := range x.names {
-					f[k].Detail = append(f[k].Detail, NameVal{n, 1})
+					f[k].Detail = append(f[k].Detail, NameVal{Name: n, Value: 1})
 				}
 			}
 		}

@@ -39,8 +39,13 @@ func (e *Env) RefreshLibraries() {
 	if e.Dev {
 		return
 	}
-	libs := []string{e.Steam}
-	if kv, err := ParseTextVDFFile(filepath.Join(e.Steam, "steamapps", "libraryfolders.vdf")); err == nil {
+	e.Libraries = steamLibraries(e.Steam)
+}
+
+// steamLibraries is the Steam folder plus every game library Steam lists in libraryfolders.vdf.
+func steamLibraries(steam string) []string {
+	libs := []string{steam}
+	if kv, err := ParseTextVDFFile(filepath.Join(steam, "steamapps", "libraryfolders.vdf")); err == nil {
 		root := kv.Map("libraryfolders")
 		for _, k := range root.SortedKeys() {
 			if m, ok := root[k].(KV); ok {
@@ -59,7 +64,7 @@ func (e *Env) RefreshLibraries() {
 			out = append(out, l)
 		}
 	}
-	e.Libraries = out
+	return out
 }
 
 // ---------- installed apps ----------
@@ -167,6 +172,57 @@ type GameStats struct {
 	Stats        []StatVal     `json:"stats"`
 	files        []string
 	perAcct      map[string]acctSnap // every account's unlocks and numbers, so sessions compare an account with itself
+	statDefs     []StatVal           // every number this game's schema has, with its label (no values)
+}
+
+// statsOf is one account's own Steam numbers for the game; nil when that account has no file here.
+func (gs *GameStats) statsOf(acct string) []StatVal {
+	sn, ok := gs.perAcct[acct]
+	if !ok || acct == "" {
+		return nil
+	}
+	var out []StatVal
+	for _, d := range gs.statDefs {
+		if v, ok := sn.stats[d.Key]; ok {
+			d.Value = v
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// lastPlayedAccount is the account that played the game most recently (a running session counts as now).
+func lastPlayedAccount(ss []Session, now int64, fallback string) string {
+	best, acct := int64(-1), ""
+	for _, s := range ss {
+		if s.Account == "" {
+			continue
+		}
+		end := s.End
+		if s.Live {
+			end = now
+		}
+		if end > best {
+			best, acct = end, s.Account
+		}
+	}
+	if acct == "" {
+		return fallback
+	}
+	return acct
+}
+
+// acctDisplay is the name shown for an account: its profile name, else its login, else its id.
+func acctDisplay(accounts map[string]Account, id string) string {
+	if a, ok := accounts[id]; ok {
+		if a.Persona != "" {
+			return a.Persona
+		}
+		if a.Login != "" {
+			return a.Login
+		}
+	}
+	return id
 }
 
 // acctSnap is one account's view of a game's Steam stats.
@@ -408,10 +464,6 @@ func LoadGameStats(e *Env, app string, sessions []Session, accounts map[string]A
 	}
 	labels := statLabelsVI[app]
 	for _, n := range nums {
-		v, ok := numVal(active.cache, n.id)
-		if !ok {
-			continue
-		}
 		label := T(labels[n.name])
 		if label == "" {
 			label = progressLabel[n.name]
@@ -422,7 +474,12 @@ func LoadGameStats(e *Env, app string, sessions []Session, accounts map[string]A
 		if label == "" {
 			label = n.name
 		}
-		gs.Stats = append(gs.Stats, StatVal{Key: n.name, Label: label, Value: v, Max: progressMax[n.name]})
+		def := StatVal{Key: n.name, Label: label, Max: progressMax[n.name]}
+		gs.statDefs = append(gs.statDefs, def)
+		if v, ok := numVal(active.cache, n.id); ok {
+			def.Value = v
+			gs.Stats = append(gs.Stats, def)
+		}
 	}
 	return gs
 }

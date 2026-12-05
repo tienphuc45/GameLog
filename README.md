@@ -3,16 +3,16 @@
 # 🎮 GameLog
 
 **A quiet gaming journal for Steam on Windows.**
-GameLog runs in the system tray, records when and how long you play, reads your achievements and Steam stats, and backs up your save files automatically — all in a single `.exe`, with nothing to install and nothing sent to the internet.
+GameLog runs in the system tray, records when and how long you play, reads your achievements and Steam stats, and backs up your save files every time you close a game. It is one portable `.exe`: nothing to install, and nothing is sent to the internet.
 
-[![Release](https://img.shields.io/github/v/release/tienphuc45/GameLog?label=download&style=for-the-badge)](https://github.com/tienphuc45/GameLog/releases/latest)
+[![Download](https://img.shields.io/github/v/release/tienphuc45/GameLog?label=download&style=for-the-badge)](https://github.com/tienphuc45/GameLog/releases/latest)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=for-the-badge&logo=windows)
 ![Go](https://img.shields.io/badge/Go-1.24-00ADD8?style=for-the-badge&logo=go)
 ![License](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)
 
 English · Tiếng Việt · Deutsch (switch any time in the app)
 
-![Calendar view](docs/screenshots/calendar.png)
+![Calendar](docs/screenshots/calendar.png)
 
 </div>
 
@@ -23,16 +23,18 @@ English · Tiếng Việt · Deutsch (switch any time in the app)
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Quick start](#quick-start)
+- [First-run setup](#first-run-setup)
 - [Using GameLog](#using-gamelog)
-- [Save backups](#save-backups)
-- [Command-line options](#command-line-options)
+- [Save backups and the Restore games tab](#save-backups-and-the-restore-games-tab)
+- [View on your phone](#view-on-your-phone)
 - [Where your data lives](#where-your-data-lives)
+- [Updating](#updating)
 - [Privacy](#privacy)
 - [FAQ & troubleshooting](#faq--troubleshooting)
+- [Command-line options](#command-line-options)
 - [Building from source](#building-from-source)
 - [Adding support for a game](#adding-support-for-a-game)
 - [Project layout](#project-layout)
-- [Changelog](#changelog)
 - [License](#license)
 
 ---
@@ -40,30 +42,29 @@ English · Tiếng Việt · Deutsch (switch any time in the app)
 ## Features
 
 **Play-time tracking**
-- Detects running Steam games every 4 seconds (process list + Steam's own logs) and records each session with start, end and length.
-- Subtracts time the PC was asleep. Optionally subtracts AFK time (no keyboard, mouse or Xbox controller input for N minutes) so the clock only counts real play.
-- Handles several Steam accounts on one PC, including offline accounts — every session is tied to the account that played it.
-- Survives crashes, app restarts and Windows shutdowns without losing or doubling sessions.
+- Detects running Steam games every 4 seconds (process list + Steam's own logs) and records every session.
+- Subtracts time the PC was asleep. Optionally subtracts AFK time (no keyboard, mouse or Xbox controller input for N minutes), so only real play is counted.
+- Works with several Steam accounts on one PC, offline accounts included.
+- Survives crashes, restarts and Windows shutdowns without losing or doubling sessions.
 
-**Dashboard (opens in your browser)**
-- **Calendar** — month view with a coloured bar per game per day; click a day to see every session, add a session note, and see bosses/achievements that happened that day.
-- **By game** — hours on this PC, hours this month, longest daily streak, last played, achievements (only *yours*), Steam stats, and what could be read from the save file. Sort by play time, last played, name, number of sessions, hours this month, achievement %, or genre.
-- **Player profile** — a play-style profile on five axes (*Veteran / high skill*, *Risk addict*, *Safe tactician*, *100% hunter*, *Never give up*), scored **only from real numbers** — an axis without data stays empty instead of guessed. Per-game titles and comments, searchable by game, genre or style.
-- **Settings & system** — Steam and Documents folders, save folders per game, backup limits, AFK, language, theme, log viewer, export / import of all data.
-- Live top bar: timer for the session in progress, active save slot, latest backup.
+**Dashboard**
+- Opens in its own app window (Edge app mode, built into Windows 10/11): no address bar, its own taskbar icon. Closing the window keeps GameLog running in the tray.
+- **Calendar**: month view with a coloured bar per game per day; click a day to see each session (start–end) and the total.
+- **By game**: hours on this PC, hours this month, streaks, last played, your achievements, Steam stats and what could be read from the save file. Only blocks that have real data are shown.
+- **Player profile**: a play-style profile on five axes (*Veteran / high skill*, *Risk addict*, *Safe tactician*, *100% hunter*, *Never give up*), scored **only from real numbers**. Hours by time of day and weekday, genres (hover to see the games behind each), per-game titles with filters and sorting.
+- **Restore games**: every game with a save backup, even uninstalled ones, restorable in one click.
+- **Settings** (gear icon, top right): Steam folder, main account, backup limits, AFK, language, theme, phone access, logs, export / import.
 
 **Reading save files**
 - Built-in readers for *Slay the Spire 2*, *Elden Ring*, *Star Wars Jedi: Survivor* and *Hades II* (deaths, boss deaths, boss wins, runs …).
-- A heuristic scanner for other games: recognises JSON, XML, INI and Unreal Engine GVAS saves and pulls out keys such as deaths or difficulty.
-- Automatically finds save folders in `AppData\Local`, `LocalLow`, `Roaming`, `Saved Games` and `Documents` (OneDrive-redirected folders included). You can add or ignore folders by hand.
-- Manual entries for things no file records: deaths on the road / to a boss, Issen, parries, heals, bosses defeated, endings, costumes, weapons, quests, hidden items, notes.
+- A heuristic scanner for other games: recognises JSON, XML, INI and Unreal Engine GVAS saves.
+- Finds save folders automatically in `AppData\Local`, `LocalLow`, `Roaming`, `Saved Games` and `Documents` (OneDrive-redirected folders included).
+- GameLog never invents numbers. If something can't be read, it says so.
 
-**Save backups** — see [below](#save-backups).
-
-**Small and self-contained**
-- One ~8 MB `.exe`, no installer, no runtime, no admin rights.
-- Only one copy runs at a time; starting a newer version cleanly replaces an older one that is still running.
-- Optional *Start with Windows* from the tray menu.
+**Portable and self-contained**
+- One ~8 MB `.exe`. No installer, no runtime, no admin rights.
+- All data sits in a `GameLog-data` folder next to the exe. Copy both to move to another PC.
+- Only one copy runs at a time. Starting a newer version replaces the older one cleanly.
 
 ---
 
@@ -71,30 +72,48 @@ English · Tiếng Việt · Deutsch (switch any time in the app)
 
 > Taken with `GameLog.exe --demo` (made-up sample data).
 
-| By game | Player profile |
+| First-run setup | By game |
 |---|---|
-| ![By game](docs/screenshots/games.png) | ![Player profile](docs/screenshots/profile.png) |
+| ![Setup](docs/screenshots/setup.png) | ![By game](docs/screenshots/games.png) |
 
-| Settings & system |
-|---|
-| ![Settings](docs/screenshots/settings.png) |
+| Player profile | Restore games |
+|---|---|
+| ![Player profile](docs/screenshots/profile.png) | ![Restore games](docs/screenshots/restore.png) |
+
+| Settings | On a phone |
+|---|---|
+| ![Settings](docs/screenshots/settings.png) | <img src="docs/screenshots/phone.png" width="260" alt="Phone view"> |
 
 ---
 
 ## Quick start
 
-**Requirements:** Windows 10 or 11 (64-bit) and the Steam client installed.
+**Requirements:** Windows 10 or 11 (64-bit), the Steam client installed and signed in at least once.
 
-1. Go to the [**Releases**](https://github.com/tienphuc45/GameLog/releases/latest) page and download **`GameLog.exe`**.
-2. Put it anywhere you like, for example `C:\Tools\GameLog\GameLog.exe`.
-3. Double-click it.
-   - Windows SmartScreen may say *"Windows protected your PC"* because the file is not code-signed. Click **More info → Run anyway**. (If you prefer, [build it yourself](#building-from-source) from this source code.)
-4. Your browser opens the dashboard at **http://127.0.0.1:47811** and a GameLog icon appears in the system tray (bottom right, possibly under the **^** arrow).
+1. Open [**Releases**](https://github.com/tienphuc45/GameLog/releases/latest) and download **`GameLog.exe`**.
+2. Create a permanent folder, for example `Documents\GameLog`, and put `GameLog.exe` in it.
+   Don't run it straight from a zip file or the Downloads preview: GameLog stores its data next to the exe, and a temporary folder would lose it. (GameLog warns you if you try.)
+3. Double-click `GameLog.exe`.
+   - Windows SmartScreen may show *"Windows protected your PC"* because the file is not code-signed. Click **More info → Run anyway**. If you prefer, [build it yourself](#building-from-source) from this source code.
+4. Complete the [first-run setup](#first-run-setup) and press **Start**.
 5. Play a game. When you come back, the session is in the calendar.
 
-**Want to look around first?** Run `GameLog.exe --demo` — it shows sample data on port 47812 and does not touch Steam.
+GameLog creates a **desktop shortcut** once. It also lives in the **system tray** (bottom right, maybe under the **^** arrow).
 
-**Start automatically:** right-click the tray icon → **Start with Windows**. GameLog then starts silently in the background at login.
+**Just want to look around?** Run `GameLog.exe --demo` from a command prompt. It shows sample data and doesn't touch Steam.
+
+---
+
+## First-run setup
+
+The first time GameLog opens, it shows a short setup screen:
+
+1. **Steam folder**: the folder that contains `steam.exe`, usually `C:\Program Files (x86)\Steam`. GameLog fills it in when it can find it, and **Choose folder…** opens the Windows folder picker. The folder is checked right away: GameLog tells you how many accounts and games it found, or warns you if you picked a game library (`SteamLibrary`) or another folder by mistake.
+   *Not sure where Steam is?* Right-click your Steam shortcut → **Open file location**. Copy the path from the address bar and paste it.
+2. **Your main account**: games played on this account already have Steam Cloud, so GameLog does not back them up. Games played on another account (borrowed or shared) are backed up every time you close them. Pick **"None: back up every account"** to back up everything.
+3. **Start with Windows**: recommended, so no play time is missed.
+
+Press **Start**. After that, GameLog opens straight to the dashboard. You can change everything later in Settings.
 
 ---
 
@@ -104,39 +123,115 @@ English · Tiếng Việt · Deutsch (switch any time in the app)
 
 | Item | What it does |
 |---|---|
-| **Open dashboard** | Opens the dashboard in your default browser (double-clicking the icon does the same). |
-| **Open backup folder** | Opens the folder with all `.zip` save backups. |
-| **Start with Windows** | Toggles auto-start at login (runs with `--background`). |
+| **Open dashboard** | Opens the GameLog window. Clicking the icon does the same. |
+| **Open backup folder** | Opens the folder with your save backups. |
+| **Start with Windows** | Turns auto-start at login on or off. |
 | **Quit GameLog** | Stops tracking. A session in progress is saved normally. |
+
+Closing the dashboard window does **not** quit GameLog; it keeps recording in the tray.
 
 ### Language and theme
 
-The interface starts in **English**. Change it in the drop-down at the top right or in **Settings & system** — English, Tiếng Việt and Deutsch are available. Achievement names follow the language when Steam provides a translation. Dark, light and automatic theme are in Settings.
+The interface starts in **English**. Switch to **Tiếng Việt** or **Deutsch** with the drop-down at the top right; your choice is saved. Achievement names follow the language when Steam has a translation. Dark, light and automatic themes are in Settings.
 
-### Achievements
+### Pin to the taskbar with its own icon
 
-GameLog shows **only your own achievements**. If you share a PC (or an offline account) with someone else, an achievement they unlocked is counted as yours only once *you* do it again — detected from Steam's counters, from a snapshot taken during your session, or by pressing **"I did this"**.
-
-### Manual entries
-
-Some games keep their interesting numbers encrypted or don't store them at all. In **By game**, use the manual entry box to log deaths, Issen, parries, bosses, endings, unlocks or plain notes. These feed the same statistics and play-style profile as numbers read from save files.
-
-### Phone or another device
-
-The dashboard only listens on `127.0.0.1` (this PC). That is deliberate: nothing on your network can reach it by default.
+Open the dashboard in Microsoft Edge, then **⋯ → Apps → Install this site as an app**, and pin the installed app. `GameLog.exe` must be running for the app to show data.
 
 ---
 
-## Save backups
+## Save backups and the Restore games tab
 
-- A backup is made **automatically when you close a game**, and you can make one by hand at any time.
-- Backups are `.zip` files with a manifest (game, account, time, reason, file list).
-- **Skipped if nothing changed** (SHA-256 of the save files), so playing for 2 minutes without saving doesn't create clutter.
-- Limits per game (number of backups) and in total (MB) — the oldest are removed first.
-- **Restore** from the dashboard. Before restoring, GameLog first saves your current files as a `pre_restore` backup, and it refuses to restore while the game is running.
-- Files that are locked by the game are never written into a half-empty zip; the backup is retried later.
+- When you **close a game**, GameLog zips its save files into `GameLog-data\SaveBackups\<Game name> (<AppID>)\`.
+- It only takes the saves of the account that played (plus shared saves), never another account's.
+- Games on your **main account** are skipped because Steam Cloud already keeps them. With no main account set, every game is backed up.
+- A game that already has saves but no backup gets a **first backup** automatically.
+- **Skipped if nothing changed** (SHA-256), with limits per game and in total; the oldest backups go first.
+- Backups **survive uninstalling** the game. Reinstall it, open **Restore games**, and press **Restore** (latest backup or any older one).
+- If Steam is signed in to a different account than the backup's, you can restore into the signed-in account's folder.
+- Before restoring, GameLog saves your current files as a `pre_restore` backup. It refuses to restore while the game is running.
 
-> ⚠️ Backups protect against corrupted or overwritten saves, not against disk failure. For that, copy the backup folder to another drive or cloud storage from time to time.
+> ⚠️ Backups protect against broken or overwritten saves, not against a dead disk. Copy the `GameLog-data` folder to another drive or cloud storage now and then.
+
+---
+
+## View on your phone
+
+GameLog can show your journal on a phone on the **same home Wi-Fi**, or anywhere through **[Tailscale](https://tailscale.com)**.
+
+1. Settings → **Phone access** → **Turn on phone access**.
+2. Open one of the addresses shown there on your phone (Safari or Chrome).
+3. Enter the **6-digit PIN** shown in Settings.
+4. On iPhone: **Share → Add to Home Screen** for an app-like icon.
+
+What the phone can and can't do:
+- It can view the calendar, games, profile and achievements, add notes, mark achievements, trigger a backup and refresh.
+- It **cannot** restore saves, change settings, quit the app or download the full export.
+- 5 wrong PINs from one address lock that address out for 5 minutes. **Change PIN** signs out every phone.
+- GameLog only listens on your PC's own network addresses, and only while phone access is on. Turning it off blocks remote access immediately. The PIN is never sent to the phone or put in exports.
+- Language on the phone is saved per device.
+
+---
+
+## Where your data lives
+
+Everything is in the **`GameLog-data`** folder next to `GameLog.exe`:
+
+| File / folder | Contents |
+|---|---|
+| `gamelog.json` | Sessions, achievements you claimed, settings |
+| `SaveBackups\` | Save backups (`.zip`), one folder per game |
+| `gamelog.log` | Log, rotated at 5 MB × 3 files (also viewable in Settings) |
+| `port.txt` | The port in use (default 47821) |
+| `window\` | The app window's browser profile |
+
+If the exe's folder is read-only, GameLog uses `%LOCALAPPDATA%\GameLog-share` instead.
+
+**Moving to a new PC:** copy `GameLog.exe` **and** `GameLog-data` together. Alternatively, use Settings → **Export all data**, then **Import** on the new PC.
+
+**Uninstalling:** quit GameLog from the tray, turn off *Start with Windows* first if you enabled it, then delete `GameLog.exe`, the desktop shortcut and (if you don't want your history and backups) `GameLog-data`.
+
+---
+
+## Updating
+
+Download the new `GameLog.exe` and put it in the **same folder**, replacing the old one, then start it. If an older GameLog is still running from that folder, the new one closes it and takes over; your data stays where it is. A pinned taskbar shortcut keeps working because the program is always called `GameLog.exe`.
+
+---
+
+## Privacy
+
+- GameLog makes **no internet connections**. It reads files that Steam already keeps on your disk (`steamapps`, `appcache/stats`, `logs`, `loginusers.vdf` …) and your save folders.
+- The dashboard listens only on `127.0.0.1`, unless you turn on phone access.
+- No telemetry, no accounts, no analytics. Your data stays in `GameLog-data`.
+
+---
+
+## FAQ & troubleshooting
+
+**The dashboard doesn't open.**
+Click the tray icon. Or open `http://127.0.0.1:47821`, or the port in `GameLog-data\port.txt` if another program took that one.
+
+**"There is no folder … Steam" during setup.**
+Steam is installed somewhere else. Use **Choose folder…** or the *Not sure where Steam is installed?* tip. Choosing the parent folder (e.g. `C:\Program Files (x86)`) also works: GameLog takes the `Steam` folder inside.
+
+**"Right Steam folder, but no account signed in yet".**
+Open Steam, sign in once, then press **Start**.
+
+**A game isn't detected.**
+Only games installed through Steam are tracked. Check the Steam folder in Settings; all your Steam libraries (e.g. `D:\SteamLibrary`) are listed there with their game counts.
+
+**"No data in the save file".**
+The save is encrypted, compressed or in an unknown format. GameLog doesn't guess. You can [add a reader](#adding-support-for-a-game) for that game.
+
+**Games with anti-cheat.**
+GameLog only looks at process names and files. It never injects into or reads the memory of a game.
+
+**My play time looks too high.**
+Turn on *Leave out AFK time* in Settings and choose how many idle minutes count as AFK.
+
+**Can I keep an old version as a backup?**
+Rename it (e.g. `GameLog-1.4.3-backup.exe`) or keep it in another folder. A newer GameLog removes older `GameLog*.exe` copies in its own folder.
 
 ---
 
@@ -145,93 +240,45 @@ The dashboard only listens on `127.0.0.1` (this PC). That is deliberate: nothing
 | Option | Description |
 |---|---|
 | *(none)* | Normal start: tray icon, background tracking, opens the dashboard. |
-| `--background` | Start without opening the browser (used by *Start with Windows*). |
-| `--demo` | Sample data on port 47812; Steam is not read and nothing real is changed. |
-| `--port 47811` | Dashboard port. If it is taken, GameLog uses the next free port and remembers it. |
-| `--data <folder>` | Use another data folder instead of `%LOCALAPPDATA%\GameLog`. |
-| `--dump` | Print the current state as JSON and exit (for debugging / scripting). |
+| `--background` | Start without opening the window (used by *Start with Windows*). |
+| `--demo` | Sample data on a separate port; Steam is not read. |
+| `--port <n>` | Dashboard port (default 47821). If it is taken, the next free port is used and remembered. |
+| `--data <folder>` | Use another data folder. |
+| `--dump` | Print the current state as JSON and exit. |
 | `--root <folder>` | Developer mode: read a fake folder tree (`Steam/`, `Documents/`, …) instead of the real PC. |
-
----
-
-## Where your data lives
-
-Everything is in **`%LOCALAPPDATA%\GameLog`** (paste that into the Explorer address bar):
-
-| File / folder | Contents |
-|---|---|
-| `gamelog.json` | Sessions, notes, manual entries, settings |
-| `backups\` | Save backups (`.zip`), one folder per game |
-| `gamelog.log` | Log, rotated at 5 MB × 3 files (also viewable in Settings) |
-| `port.txt` | The port currently in use |
-| `demo\` | Data for `--demo` mode, kept separate |
-
-**Moving to a new PC:** Settings & system → **Export all data**, then **Import** on the new PC. Settings, game names (also of uninstalled games) and save folders are kept.
-
-**Uninstalling:** quit GameLog from the tray, turn off *Start with Windows* first if you enabled it, delete `GameLog.exe`, and delete `%LOCALAPPDATA%\GameLog` if you don't want to keep your history and backups.
-
----
-
-## Privacy
-
-- GameLog makes **no internet connections**. It reads files Steam already keeps on your disk (`steamapps`, `appcache/stats`, `logs`, `loginusers.vdf` …) and your save folders.
-- The dashboard listens on `127.0.0.1` only.
-- No telemetry, no accounts, no analytics. Your data stays in `%LOCALAPPDATA%\GameLog`.
-
----
-
-## FAQ & troubleshooting
-
-**The dashboard doesn't open.**
-Double-click the tray icon, or open `http://127.0.0.1:47811`. If another program uses that port, check `%LOCALAPPDATA%\GameLog\port.txt` for the port GameLog picked.
-
-**A game isn't detected.**
-Only games installed through Steam are tracked. Make sure Steam's install path is right in **Settings & system** (GameLog finds it via the registry; you can set it by hand). Non-Steam shortcuts are not tracked.
-
-**"No data in the save file".**
-The save could not be read (encrypted, compressed or unknown format). GameLog never invents numbers — use manual entries, or [add a reader](#adding-support-for-a-game) for that game.
-
-**The save folder is wrong or missing.**
-Open the game in **By game** → save folders → paste the correct path, or remove a folder that doesn't belong to the game.
-
-**Anti-cheat games.**
-GameLog only reads process names and files; it does not inject into or read the memory of any game.
-
-**My play time looks too high.**
-Turn on AFK subtraction in Settings and choose how many idle minutes count as AFK.
-
-**I updated and the language changed to English.**
-Since 1.3.0 English is the default. Pick your language once in the top-right drop-down; it is saved.
 
 ---
 
 ## Building from source
 
-You need [Go 1.24+](https://go.dev/dl/). No other dependencies — only the Go standard library is used.
+You need [Go 1.24+](https://go.dev/dl/). Only the Go standard library is used, with no other dependencies.
 
 ```bat
 git clone https://github.com/tienphuc45/GameLog.git
 cd GameLog
-build.bat
+build.bat share
 ```
 
-or by hand:
+The result is `GuiBanBe\GameLog.exe`, the same **shared edition** that is published in Releases. Or build it by hand:
 
 ```bat
-go vet .
 go test ./...
-go build -trimpath -ldflags "-H windowsgui -s -w" -o GameLog.exe .
+go build -trimpath -ldflags "-H windowsgui -s -w -X main.edition=share" -o GameLog.exe .
 ```
 
-Cross-compiling from Linux/macOS works too:
+Cross-compiling from Linux/macOS works too: put `GOOS=windows GOARCH=amd64` in front of the `go build` command.
 
-```sh
-GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o GameLog.exe .
-```
+**Two editions come from the same code**
 
-The code also builds and runs on Linux/macOS (without tray and Windows-specific parts), which is handy for `--demo` and tests.
+| | Shared edition (`-X main.edition=share`) | Personal edition (plain `build.bat`) |
+|---|---|---|
+| Data | `GameLog-data` next to the exe | `%LOCALAPPDATA%\GameLog` |
+| Port | 47821 | 47811 |
+| Main account | chosen in setup | preset in `savebackup.go` (`defaultMainAccount`) |
 
-**Releases** are built by GitHub Actions: publish a new release (for example tag `v1.3.0`) on GitHub and the workflow in `.github/workflows/release.yml` tests the code, builds `GameLog.exe` and attaches it to that release.
+Both editions can run side by side on one PC. When the shared edition finds the personal one, it uses its own data, port and autostart entry. It also skips the desktop shortcut and titles its window "GameLog (shared copy)".
+
+**Releases** are built by GitHub Actions: publish a new release (e.g. tag `v1.5.2`) and `.github/workflows/release.yml` runs the tests, builds the shared edition and attaches `GameLog.exe` to the release.
 
 ---
 
@@ -240,9 +287,9 @@ The code also builds and runs on Linux/macOS (without tray and Windows-specific 
 1. Write a function `func(e *Env, sessions []Session) *Deep` in `adapters.go`.
 2. Register it in the `adapters` map under the game's Steam AppID.
 3. Fill `Deep.Metrics` with the keys `deaths`, `bossDeaths`, `eliteDeaths`, `normalDeaths`, `bossWins` so the statistics and play-style profile can use them.
-4. **Don't make numbers up**: leave a field empty if it can't be read — the interface then says *"No data in the save file"*.
+4. **Don't make numbers up.** Leave a field empty when it can't be read.
 
-User-facing text is written in Vietnamese in the source and translated through the catalog in `i18n.go` (Go) and `I18N` in `web/index.html` (interface). Add English and German entries for any new string.
+User-facing text is written in Vietnamese in the source and translated through the catalog in `i18n.go` (Go) and `I18N` in `web/index.html` (interface). Add English and German entries for every new string.
 
 Pull requests are welcome.
 
@@ -253,21 +300,22 @@ Pull requests are welcome.
 | File | Purpose |
 |---|---|
 | `main.go` | Start-up, command-line flags, single instance |
-| `tracker.go` | 4-second tracking loop: game processes, Steam logs, save files; builds the dashboard data |
+| `edition.go` | Shared vs. personal edition: data folder, port, autostart entry |
+| `setup.go`, `picker_windows.go` | First-run setup, Steam folder check, Windows folder picker |
+| `tracker.go` | 4-second tracking loop; builds the dashboard data |
 | `sessions.go` | Reads `gameprocess_log`, `connection_log`; merges sessions |
-| `steam.go` | Game library, accounts, achievements and stats from `appcache/stats` |
-| `adapters.go` | Save-file readers per AppID (Slay the Spire 2, Elden Ring, Jedi: Survivor, Hades II) |
-| `heuristic.go` | Save format detection, heuristic key scan (JSON, XML, INI, Unreal GVAS), save-folder discovery |
-| `action.go` | Deaths / Issen / parry / unlock statistics and manual entries |
-| `persona.go` | Five-axis play-style scoring, from real numbers only |
-| `profile.go` | Titles and comments per game, overview |
-| `backup.go` | `.zip` backups with manifest, restore |
-| `vdf.go` | Parser for Steam's VDF/ACF files |
-| `i18n.go` | Translations (Vietnamese source → English, German) |
+| `steam.go` | Library, accounts, achievements and stats from `appcache/stats` |
+| `adapters.go` | Save-file readers per AppID |
+| `heuristic.go` | Save format detection, heuristic key scan, save-folder discovery |
+| `savebackup.go`, `backup.go` | Save backups per account, Restore games tab, `.zip` with manifest |
+| `action.go`, `persona.go`, `profile.go` | Statistics, five-axis play style, titles and comments |
+| `remote.go` | Phone access: network listeners, PIN, read-only rules, web-app manifest |
 | `web.go`, `web/index.html` | Local HTTP API and the dashboard |
-| `proc_windows.go`, `tray_windows.go`, `platform_windows.go`, `registry_windows.go`, `afk_windows.go` | Processes, tray icon, Windows APIs, registry, input idle time |
-| `telemetry.go` | Interface `LiveTelemetryHook` for future live-telemetry modules (none shipped) |
-| `core_test.go` | Tests |
+| `window_windows.go`, `icon.go` | App window (Edge app mode), icons, desktop shortcut |
+| `proc_windows.go`, `tray_windows.go`, `platform_windows.go`, `registry_windows.go`, `afk_windows.go` | Processes, tray, Windows APIs, registry, idle time |
+| `update.go` | Replacing an older running copy |
+| `i18n.go` | Translations (Vietnamese source → English, German) |
+| `*_test.go` | Tests |
 
 ---
 
@@ -277,6 +325,6 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-[MIT](LICENSE) — free to use, modify and share.
+[MIT](LICENSE): free to use, modify and share.
 
 GameLog is not affiliated with or endorsed by Valve or Steam. Game names belong to their respective owners.

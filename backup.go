@@ -29,11 +29,10 @@ type BackupInfo struct {
 	Created int64        `json:"created"`
 	Reason  string       `json:"reason"`
 	Slots   []string     `json:"slots,omitempty"`
+	Account string       `json:"account,omitempty"` // Steam account (id) that played before this backup
 	Files   []BackupFile `json:"files"`
 	Bytes   int64        `json:"bytes"`
 }
-
-func (t *Tracker) backupDir(app string) string { return filepath.Join(t.env.DataDir, "backups", app) }
 
 // readRetry reads a save file, retrying while the game still holds it open.
 func readRetry(path string) ([]byte, error) {
@@ -85,6 +84,10 @@ func hashSaves(fs []savedFile) string {
 
 // makeBackup zips the given save files with a manifest. Returns "" when the content equals the last backup.
 func (t *Tracker) makeBackup(app, game, reason string, files []string, slots []string, force bool, prefix string) (string, error) {
+	return t.makeBackupAcct(app, game, reason, "", files, slots, force, prefix)
+}
+
+func (t *Tracker) makeBackupAcct(app, game, reason, acct string, files []string, slots []string, force bool, prefix string) (string, error) {
 	if len(files) == 0 {
 		return "", nil
 	}
@@ -127,7 +130,7 @@ func (t *Tracker) makeBackup(app, game, reason string, files []string, slots []s
 		return "", err
 	}
 	zw := zip.NewWriter(zf)
-	info := BackupInfo{ID: id, App: app, Game: game, Created: time.Now().Unix(), Reason: reason, Slots: slots}
+	info := BackupInfo{ID: id, App: app, Game: game, Created: time.Now().Unix(), Reason: reason, Slots: slots, Account: acct}
 	for i, f := range saves {
 		entry := fmt.Sprintf("files/%02d_%s", i, filepath.Base(f.path))
 		w, err := zw.Create(entry)
@@ -199,7 +202,7 @@ func (t *Tracker) pruneBackups(app string, keep int) {
 
 // pruneTotal deletes the oldest backups across all games until the total fits, always keeping each game's newest one.
 func (t *Tracker) pruneTotal(max int64) {
-	ms, _ := filepath.Glob(filepath.Join(t.env.DataDir, "backups", "*", "*.zip"))
+	ms, _ := filepath.Glob(filepath.Join(t.backupRoot, "*", "*.zip"))
 	type z struct {
 		p    string
 		size int64
@@ -234,8 +237,8 @@ func (t *Tracker) pruneTotal(max int64) {
 	}
 }
 
-func backupTotal(dataDir string) (int64, int) {
-	ms, _ := filepath.Glob(filepath.Join(dataDir, "backups", "*", "*.zip"))
+func backupTotal(root string) (int64, int) {
+	ms, _ := filepath.Glob(filepath.Join(root, "*", "*.zip"))
 	var total int64
 	for _, m := range ms {
 		if fi, err := os.Stat(m); err == nil {
@@ -295,6 +298,12 @@ func (t *Tracker) listBackups(app string) []BackupInfo {
 // restoreBackup puts the files of one backup back where they came from.
 // The current files are backed up first so a restore can itself be undone.
 func (t *Tracker) restoreBackup(app, id string) (string, error) {
+	return t.restoreBackupTo(app, id, "")
+}
+
+// restoreBackupTo restores a backup; with toAcct set, saves kept in an account folder (userdata\<id>,
+// a SteamID64 folder) go into that account's folder instead, for a game reinstalled on another account.
+func (t *Tracker) restoreBackupTo(app, id, toAcct string) (string, error) {
 	if id == "" || strings.Trim(id, "0123456789_abcdefghijklmnopqrstuvwxyz") != "" {
 		return "", errors.New(T("mã backup không hợp lệ"))
 	}
@@ -317,13 +326,28 @@ func (t *Tracker) restoreBackup(app, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var cur []string
-	for _, f := range bi.Files {
-		if _, err := os.Stat(f.Path); err == nil {
-			cur = append(cur, f.Path)
+	from := bi.Account
+	if from == "" {
+		for _, f := range bi.Files {
+			if a := pathAccount(f.Path); a != "" {
+				from = a
+				break
+			}
 		}
 	}
-	if _, err := t.makeBackup(app, bi.Game, "pre:"+id, cur, nil, true, "pre_restore_"); err != nil {
+	target := func(p string) string {
+		if toAcct == "" {
+			return p
+		}
+		return remapPath(p, from, toAcct)
+	}
+	var cur []string
+	for _, f := range bi.Files {
+		if _, err := os.Stat(target(f.Path)); err == nil {
+			cur = append(cur, target(f.Path))
+		}
+	}
+	if _, err := t.makeBackupAcct(app, bi.Game, "pre:"+id, toAcct, cur, nil, true, "pre_restore_"); err != nil {
 		return "", fmt.Errorf(T("không backup được bản hiện tại: %w"), err)
 	}
 	zr, err := zip.OpenReader(zpath)
@@ -341,14 +365,15 @@ func (t *Tracker) restoreBackup(app, id string) (string, error) {
 		if zf == nil {
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(bf.Path), 0o755); err != nil {
+		dst := target(bf.Path)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return "", err
 		}
 		rc, err := zf.Open()
 		if err != nil {
 			return "", err
 		}
-		tmp := bf.Path + ".gamelog-restore"
+		tmp := dst + ".gamelog-restore"
 		out, err := os.Create(tmp)
 		if err != nil {
 			rc.Close()
@@ -361,7 +386,7 @@ func (t *Tracker) restoreBackup(app, id string) (string, error) {
 			os.Remove(tmp)
 			return "", cerr
 		}
-		if err := os.Rename(tmp, bf.Path); err != nil {
+		if err := os.Rename(tmp, dst); err != nil {
 			os.Remove(tmp)
 			return "", err
 		}
@@ -378,6 +403,8 @@ func reasonText(r string) string {
 		return T("Tự động khi đóng game")
 	case r == "manual" || r == "Bạn bấm backup":
 		return T("Bạn bấm backup")
+	case r == "initial":
+		return T("Bản đầu tiên (save có sẵn)")
 	case strings.HasPrefix(r, "pre:"):
 		return T(pre) + r[4:]
 	case strings.HasPrefix(r, pre):

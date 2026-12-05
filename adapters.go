@@ -318,7 +318,7 @@ func adaptSlayTheSpire2(e *Env, sessions []Session) *Deep {
 	d.Killers = nil
 	for _, k := range killers {
 		if k.kind == "Boss" {
-			d.Killers = append(d.Killers, NameVal{prettyID(k.id), float64(k.n)})
+			d.Killers = append(d.Killers, NameVal{Name: prettyID(k.id), Value: float64(k.n)})
 		}
 	}
 	if len(runs) > 0 {

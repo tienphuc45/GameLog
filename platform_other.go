@@ -13,9 +13,14 @@ func defaultDataDir() string {
 	return filepath.Join(h, ".gamelog")
 }
 
+// DefaultEnv on Linux/macOS (development only): ~/steam-data laid out like a Windows PC, treated like a real
+// install (Steam libraries read, first-run screen shown).
 func DefaultEnv() *Env {
 	h, _ := os.UserHomeDir()
-	return DevEnv(filepath.Join(h, "steam-data"), defaultDataDir())
+	e := DevEnv(filepath.Join(h, "steam-data"), defaultDataDir())
+	e.Dev = false
+	e.RefreshLibraries()
+	return e
 }
 
 func openURL(u string)    { _ = exec.Command("xdg-open", u).Start() }

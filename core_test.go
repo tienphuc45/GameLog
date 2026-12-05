@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -189,11 +191,17 @@ func TestPersonaNeedsRealData(t *testing.T) {
 	if p.Name != T("Chưa rõ phong cách") {
 		t.Fatalf("no data must not produce a style, got %q", p.Name)
 	}
-	man := []ManualEntry{{App: "1", Kind: "issen", Count: 60, At: 1}, {App: "1", Kind: "death_boss", Name: "X", Count: 5, At: 1}}
-	act := BuildActionStats("1", nil, nil, man)
-	p = BuildPersona(PersonaInput{App: "1", Play: PlayStats{Hours: 10, Sessions: 5}, Action: act, Manual: man, CoveredHours: 2})
+	// Issen exists only in Onimusha: Way of the Sword (2638890)
+	man := []ManualEntry{{App: "2638890", Kind: "issen", Count: 60, At: 1}, {App: "2638890", Kind: "death_boss", Name: "X", Count: 5, At: 1}}
+	act := BuildActionStats("2638890", nil, nil, man)
+	p = BuildPersona(PersonaInput{App: "2638890", Play: PlayStats{Hours: 10, Sessions: 5}, Action: act, Manual: man, CoveredHours: 2})
 	if p.Name != T("Nghiện mạo hiểm") {
 		t.Fatalf("30 Issen per covered hour should read as risky, got %q %+v", p.Name, p.Axes)
+	}
+	// the same entries on another game must not count as Issen
+	man = []ManualEntry{{App: "1", Kind: "issen", Count: 60, At: 1}}
+	if v, ok := actionNum(BuildActionStats("1", nil, nil, man), "issen"); ok {
+		t.Fatalf("Issen must not be read for another game, got %v", v)
 	}
 }
 
@@ -481,7 +489,9 @@ func TestAutoBackupShowsUp(t *testing.T) {
 	save := filepath.Join(dir, "s.sav")
 	os.WriteFile(save, []byte("x"), 0o644)
 	tr.Rebuild()
-	tr.scheduleBackup("42", "Test", []string{save}, nil)
+	tr.dbmu.Lock()
+	tr.scheduleBackup("42", "Test", "", "auto", []string{save}, nil)
+	tr.dbmu.Unlock()
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
 		if st, _ := tr.State(); st != nil && st.BackupFiles == 1 {
@@ -490,4 +500,202 @@ func TestAutoBackupShowsUp(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	t.Fatal("the page should learn about an automatic backup without waiting for another rebuild")
+}
+
+func TestAfkStartRebuildsAndStaysInsideTheGame(t *testing.T) {
+	dir := t.TempDir()
+	tr := NewTracker(DevEnv(filepath.Join(dir, "root"), filepath.Join(dir, "data")))
+	tr.db.Config.AfkEnabled, tr.db.Config.AfkMinutes = true, 5
+	now := time.Now().Unix()
+	tr.procOpen["42"] = &procSess{start: now - 120, lastSeen: now}
+	defer func(f func() int64) { idleFn = f }(idleFn)
+	idleFn = func() int64 { return 3600 } // idle since before the game started
+	tr.lastWall = time.Now()
+	if !tr.noteClock() {
+		t.Fatal("going AFK must trigger a rebuild so the page stops the clock")
+	}
+	if tr.afkFrom < now-120 {
+		t.Fatalf("AFK may not start before the game did: %d < %d", tr.afkFrom, now-120)
+	}
+}
+
+func TestSettingsTakeEffectWithoutRestart(t *testing.T) {
+	dir := t.TempDir()
+	tr := NewTracker(DevEnv(filepath.Join(dir, "root"), filepath.Join(dir, "data")))
+	base := len(tr.env.Documents)
+	extra := filepath.Join(dir, "MoreDocs")
+	if err := tr.SetConfig(Config{ExtraDocs: []string{extra}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(tr.env.Documents) != base+1 {
+		t.Fatalf("extra folder not added: %v", tr.env.Documents)
+	}
+	tr.SetConfig(Config{})
+	if len(tr.env.Documents) != base {
+		t.Fatalf("removed folder must be dropped at once: %v", tr.env.Documents)
+	}
+	tr.mergeConfig(Config{AfkEnabled: true}) // minutes left at the default
+	if !tr.db.Config.AfkEnabled {
+		t.Fatal("AFK on must survive an import without minutes")
+	}
+}
+
+func TestFingerprintWhileChangingSettings(t *testing.T) {
+	dir := t.TempDir()
+	tr := NewTracker(DevEnv(filepath.Join(dir, "root"), filepath.Join(dir, "data")))
+	done := make(chan bool)
+	go func() {
+		for i := 0; i < 50; i++ {
+			tr.SetConfig(Config{ExtraDocs: []string{filepath.Join(dir, fmt.Sprint(i))}})
+			tr.SetSaveDir("42", dir, "add")
+		}
+		done <- true
+	}()
+	for i := 0; i < 50; i++ {
+		tr.fingerprint([]string{"42"})
+		tr.refreshAppDirs()
+	}
+	<-done
+}
+
+func TestReversedGapIsIgnored(t *testing.T) {
+	ss := []Session{{App: "42", Start: 1000, End: 5000}}
+	out := CutGaps(ss, []Gap{{From: 3000, To: 2000, Kind: "afk"}})
+	total := int64(0)
+	for _, s := range out {
+		total += s.End - s.Start
+	}
+	if len(out) != 1 || total != 4000 {
+		t.Fatalf("a reversed gap must not split or duplicate play time, got %+v", out)
+	}
+	dir := t.TempDir()
+	tr := NewTracker(DevEnv(filepath.Join(dir, "root"), filepath.Join(dir, "data")))
+	tr.db.Config.AfkEnabled, tr.db.Config.AfkMinutes = true, 60 // raised while AFK
+	now := time.Now().Unix()
+	tr.procOpen["42"] = &procSess{start: now - 120, lastSeen: now}
+	tr.afkFrom = now - 60
+	defer func(f func() int64) { idleFn = f }(idleFn)
+	idleFn = func() int64 { return 600 } // below the new limit, but older than afkFrom
+	tr.lastWall = time.Now()
+	tr.noteClock()
+	for _, g := range tr.db.Gaps {
+		if g.To <= g.From {
+			t.Fatalf("reversed gap stored: %+v", g)
+		}
+	}
+	if len(dedupGaps([]Gap{{5, 3, "afk"}, {1, 2, "afk"}})) != 1 {
+		t.Fatal("dedupGaps must drop reversed gaps")
+	}
+}
+
+func TestSaveBackupFoldersAndAccounts(t *testing.T) {
+	if appOfDir("ELDEN RING (1245620)") != "1245620" || appOfDir("42") != "42" || appOfDir("Notes") != "" {
+		t.Fatal("appOfDir")
+	}
+	if n := niceDirName("UNCHARTED™: Legacy of Thieves", "1659420"); n != "UNCHARTED Legacy of Thieves (1659420)" {
+		t.Fatalf("niceDirName: %q", n)
+	}
+	files := []string{
+		`C:\Steam\userdata\111\42\remote\a.sav`,
+		`C:\Steam\userdata\222\42\remote\a.sav`,
+		`C:\Users\x\AppData\Roaming\Game\76561197960266839\b.sav`, // SteamID64 of 1111
+		`C:\Users\x\AppData\Roaming\Game\common.sav`,
+	}
+	got := filesOfAccount(files, "111")
+	if len(got) != 2 || got[0] != files[0] || got[1] != files[3] {
+		t.Fatalf("only account 111's and shared saves: %v", got)
+	}
+	if r := remapPath(files[0], "111", "333"); r != `C:\Steam\userdata\333\42\remote\a.sav` {
+		t.Fatalf("remap userdata: %s", r)
+	}
+	if r := remapPath(files[2], "1111", "2222"); r != `C:\Users\x\AppData\Roaming\Game\76561197960267950\b.sav` {
+		t.Fatalf("remap steamid64: %s", r)
+	}
+}
+
+func TestMainAccountIsNotBackedUp(t *testing.T) {
+	dir := t.TempDir()
+	tr := NewTracker(DevEnv(filepath.Join(dir, "root"), filepath.Join(dir, "data")))
+	if tr.db.Config.MainAccount != defaultMainAccount {
+		t.Fatalf("default main account: %q", tr.db.Config.MainAccount)
+	}
+	tr.accounts = map[string]Account{"111": {AccountID: "111", Login: "phuc", Persona: "TaoKoPhaiWibu"}, "222": {AccountID: "222", Login: "shared", Persona: "x"}}
+	save := filepath.Join(dir, "s.sav")
+	os.WriteFile(save, []byte("x"), 0o644)
+	tr.dbmu.Lock()
+	tr.scheduleBackup("42", "Test", "111", "auto", []string{save}, nil)
+	tr.dbmu.Unlock()
+	time.Sleep(4 * time.Second)
+	if len(tr.listBackups("42")) != 0 {
+		t.Fatal("the main account's games must not be backed up automatically")
+	}
+	tr.dbmu.Lock()
+	tr.scheduleBackup("42", "Test", "222", "auto", []string{save}, nil)
+	tr.dbmu.Unlock()
+	time.Sleep(4 * time.Second)
+	bs := tr.listBackups("42")
+	if len(bs) != 1 || bs[0].Account != "222" {
+		t.Fatalf("a shared account's game must be backed up with its account, got %+v", bs)
+	}
+}
+
+func TestRestoreIntoAnotherAccount(t *testing.T) {
+	dir := t.TempDir()
+	tr := NewTracker(DevEnv(filepath.Join(dir, "root"), filepath.Join(dir, "data")))
+	old := filepath.Join(dir, "Steam", "userdata", "111", "42", "remote", "slot.sav")
+	os.MkdirAll(filepath.Dir(old), 0o755)
+	os.WriteFile(old, []byte("progress"), 0o644)
+	id, err := tr.makeBackupAcct("42", "Test", "auto", "111", []string{old}, nil, false, "")
+	if err != nil || id == "" {
+		t.Fatal(err)
+	}
+	os.RemoveAll(filepath.Join(dir, "Steam", "userdata", "111")) // uninstalled, other account now
+	if _, err := tr.restoreBackupTo("42", id, "222"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "Steam", "userdata", "222", "42", "remote", "slot.sav"))
+	if err != nil || string(b) != "progress" {
+		t.Fatalf("save should land in account 222's folder: %q %v", b, err)
+	}
+	rl := tr.restoreList(map[string]bool{}, map[string]bool{})
+	if len(rl) != 1 || rl[0].App != "42" || !rl[0].Backups[0].Remappable {
+		t.Fatalf("restore tab should list the game: %+v", rl)
+	}
+}
+
+func TestMigrateOldBackups(t *testing.T) {
+	dir := t.TempDir()
+	from, to := filepath.Join(dir, "old"), filepath.Join(dir, "new")
+	os.MkdirAll(filepath.Join(from, "42"), 0o755)
+	os.WriteFile(filepath.Join(from, "42", "a.zip"), []byte("z"), 0o644)
+	os.MkdirAll(to, 0o755)
+	migrateBackups(from, to)
+	if _, err := os.Stat(filepath.Join(to, "42", "a.zip")); err != nil {
+		t.Fatal("backup not moved")
+	}
+}
+
+func TestIconIsValid(t *testing.T) {
+	ico := makeIcon()
+	if binary.LittleEndian.Uint16(ico[4:]) != 6 {
+		t.Fatal("icon should hold 6 sizes")
+	}
+	os.WriteFile(filepath.Join(os.TempDir(), "gamelog-test.ico"), ico, 0o644)
+}
+
+func TestGenreBreakdownAddsUp(t *testing.T) {
+	ss := []Session{{App: "1850570", Start: 1000, End: 1000 + 3*3600}, {App: "1659420", Start: 20000, End: 20000 + 3600}, {App: "999", Start: 40000, End: 40000 + 1800}}
+	o := BuildOverall(ss, map[string]bool{"1850570": true, "1659420": true, "999": true}, map[string]string{})
+	for _, g := range o.Genres {
+		sum := 0.0
+		for _, x := range g.Games {
+			sum += x.Value
+		}
+		if len(g.Games) == 0 || math.Abs(sum-g.Value) > 1e-9 {
+			t.Fatalf("genre %q: games %v do not add up to %v", g.Name, g.Games, g.Value)
+		}
+	}
+	if o.Genres[0].Games[0].Name != "1850570" {
+		t.Fatalf("the most played game must come first: %v", o.Genres[0].Games)
+	}
 }

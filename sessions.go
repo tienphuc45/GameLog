@@ -41,6 +41,9 @@ func CutGaps(ss []Session, gaps []Gap) []Session {
 	for _, s := range ss {
 		pieces := []Session{s}
 		for _, g := range gaps {
+			if g.To <= g.From { // empty or reversed (clock set back): cutting it would duplicate time
+				continue
+			}
 			var next []Session
 			for _, p := range pieces {
 				if g.To <= p.Start || g.From >= p.End {

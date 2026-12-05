@@ -18,8 +18,8 @@ import (
 
 func main() {
 	root := flag.String("root", "", "dev: folder holding Steam/, SteamLibrary/, Roaming/, Local/, Saved Games/, Documents/")
-	data := flag.String("data", "", "data folder (default %LOCALAPPDATA%\\GameLog)")
-	port := flag.Int("port", 47811, "local port for the dashboard")
+	data := flag.String("data", "", "data folder (default %LOCALAPPDATA%\\GameLog; shared build: GameLog-data next to the exe)")
+	port := flag.Int("port", defaultPort(), "local port for the dashboard")
 	background := flag.Bool("background", false, "start without opening the browser")
 	dump := flag.Bool("dump", false, "print the state as JSON and exit")
 	demo := flag.Bool("demo", false, "show made-up sample data instead of reading Steam")
@@ -34,14 +34,19 @@ func main() {
 		env = DevEnv(*root, d)
 	} else {
 		env = DefaultEnv()
+		if shareEdition() {
+			exe, _ := os.Executable()
+			env.DataDir = portableDataDir(exe)
+		}
 		if *data != "" {
 			env.DataDir = *data
 		}
+		otherInstall = detectOtherInstall(env.DataDir)
 	}
 	if *demo {
 		env.DataDir = filepath.Join(env.DataDir, "demo")
-		if *port == 47811 {
-			*port = 47812
+		if *port == defaultPort() {
+			*port = defaultPort() + 1
 		}
 	}
 	_ = os.MkdirAll(env.DataDir, 0o755)
@@ -85,7 +90,7 @@ func main() {
 	if gotMutex {
 		if ln = listen(*port); ln == nil {
 			// the port is taken: a GameLog from before 1.2.1 (no mutex) or some other program
-			if v := runningVersion(*port); v != "" && versionLess(v, Version) {
+			if v, dd := runningInfo(*port); v != "" && versionLess(v, Version) && sameDataDir(dd, env.DataDir) {
 				stopOlderInstance(*port)
 				tookOver = true
 				for i := 0; i < 40 && ln == nil; i++ {
@@ -101,9 +106,15 @@ func main() {
 	} else {
 		// another GameLog holds the mutex: an older one gives way to this update, a same or newer one stays
 		other := readPort(portFile, *port)
-		if v := runningVersion(other); v != "" && !versionLess(v, Version) {
+		v := runningVersion(other)
+		for i := 0; i < 8 && v == ""; i++ { // it may have just started and not be listening yet
+			time.Sleep(250 * time.Millisecond)
+			other = readPort(portFile, *port)
+			v = runningVersion(other)
+		}
+		if v != "" && !versionLess(v, Version) {
 			if !*background {
-				openURL(urlOf(other))
+				showWindow(urlOf(other), env.DataDir)
 			}
 			return
 		}
@@ -120,7 +131,7 @@ func main() {
 	}
 	if !gotMutex || ln == nil {
 		if !*background {
-			openURL(urlOf(readPort(portFile, *port)))
+			showWindow(urlOf(readPort(portFile, *port)), env.DataDir)
 		}
 		return
 	}
@@ -136,6 +147,7 @@ func main() {
 	}
 
 	t := NewTracker(env)
+	t.port = usePort
 	stop := make(chan struct{})
 	var once sync.Once
 	quit := func() {
@@ -151,21 +163,24 @@ func main() {
 	if *demo {
 		t.demo = true
 		t.publish(DemoState(env.DataDir))
+		startTray(env.DataDir, func() { showWindow(url, env.DataDir) }, nil, quit) // a way to quit after the tab is closed
 	} else {
-		if _, err := os.Stat(filepath.Join(env.DataDir, "gamelog.json")); os.IsNotExist(err) {
-			_ = SetAutostart(true)
-		}
+		// a new data folder starts with the first-run screen; autostart and the desktop shortcut come after it
 		go t.Run(stop)
-		startTray(env.DataDir, func() { openURL(url) }, func() {
-			_ = os.MkdirAll(filepath.Join(env.DataDir, "backups"), 0o755)
-			openFolder(filepath.Join(env.DataDir, "backups"))
+		startTray(env.DataDir, func() { showWindow(url, env.DataDir) }, func() {
+			_ = os.MkdirAll(t.backupRoot, 0o755)
+			openFolder(t.backupRoot)
 		}, quit)
 	}
-	srv := &http.Server{Handler: t.Handler(quit), ReadHeaderTimeout: 10 * time.Second}
+	handler := t.Handler(quit)
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
+	if !*demo {
+		go t.RunRemote(usePort, handler, stop) // phone access over Wi-Fi / Tailscale, when switched on
+	}
 	log.Printf("GameLog %s on %s, steam=%s data=%s demo=%v", Version, url, env.Steam, env.DataDir, *demo)
 	if !*background {
-		go func() { time.Sleep(700 * time.Millisecond); openURL(url) }()
+		go func() { time.Sleep(700 * time.Millisecond); showWindow(url, env.DataDir) }()
 	}
 	<-stop
 	_ = srv.Close()

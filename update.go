@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -52,19 +53,32 @@ var reGameLogExe = regexp.MustCompile(`(?i)^gamelog(-[0-9][0-9.]*)?\.exe$`)
 
 // runningVersion asks the GameLog already on the port for its version ("" when it does not answer).
 func runningVersion(port int) string {
+	v, _ := runningInfo(port)
+	return v
+}
+
+// runningInfo is the version and data folder of the GameLog on the port ("" when it does not answer).
+func runningInfo(port int) (version, dataDir string) {
 	c := http.Client{Timeout: 3 * time.Second}
 	r, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/api/state", port))
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	defer r.Body.Close()
 	var st struct {
 		Version string `json:"version"`
+		DataDir string `json:"dataDir"`
 	}
 	if json.NewDecoder(r.Body).Decode(&st) != nil {
-		return ""
+		return "", ""
 	}
-	return st.Version
+	return st.Version, st.DataDir
+}
+
+// sameDataDir: an older GameLog on our port is only replaced when it keeps its data where we do
+// (the personal and the shared build are two apps, even on one PC).
+func sameDataDir(a, b string) bool {
+	return a != "" && strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
 }
 
 // stopOlderInstance asks the older GameLog to quit cleanly, then ends it if it is still there.

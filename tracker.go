@@ -14,9 +14,9 @@ import (
 	"time"
 )
 
-const Version = "1.3.0"
+const Version = "1.5.1"
 
-const schemaVersion = 3
+const schemaVersion = 5
 
 type SaveDir struct {
 	Path string `json:"path"`
@@ -63,17 +63,20 @@ type LiveInfo struct {
 }
 
 type Config struct {
-	SteamPath   string              `json:"steamPath,omitempty"`
-	ExtraDocs   []string            `json:"extraDocs,omitempty"`
-	SaveDirs    map[string][]string `json:"saveDirs,omitempty"`
-	IgnoreDirs  map[string][]string `json:"ignoreDirs,omitempty"`
-	Theme       string              `json:"theme,omitempty"`
-	Lang        string              `json:"lang,omitempty"` // vi, en, de
-	Telemetry   bool                `json:"telemetry"`
-	AfkEnabled  bool                `json:"afkEnabled"`
-	AfkMinutes  int                 `json:"afkMinutes,omitempty"`
-	BackupKeep  int                 `json:"backupKeep,omitempty"`
-	BackupMaxMB int                 `json:"backupMaxMB,omitempty"`
+	SteamPath     string              `json:"steamPath,omitempty"`
+	ExtraDocs     []string            `json:"extraDocs,omitempty"`
+	SaveDirs      map[string][]string `json:"saveDirs,omitempty"`
+	IgnoreDirs    map[string][]string `json:"ignoreDirs,omitempty"`
+	Theme         string              `json:"theme,omitempty"`
+	Lang          string              `json:"lang,omitempty"` // vi, en, de
+	Telemetry     bool                `json:"telemetry"`
+	AfkEnabled    bool                `json:"afkEnabled"`
+	AfkMinutes    int                 `json:"afkMinutes,omitempty"`
+	BackupKeep    int                 `json:"backupKeep,omitempty"`
+	BackupMaxMB   int                 `json:"backupMaxMB,omitempty"`
+	MainAccount   string              `json:"mainAccount"`
+	RemoteEnabled bool                `json:"remoteEnabled"`       // phone access (LAN / Tailscale) with a PIN
+	RemotePIN     string              `json:"remotePin,omitempty"` // your own account (login, profile name or id): its games are not auto-backed up
 }
 
 func (c Config) afkMinutes() int {
@@ -124,7 +127,15 @@ type State struct {
 	BackupBytes   int64              `json:"backupBytes"`
 	BackupFiles   int                `json:"backupFiles"`
 	Telemetry     int                `json:"telemetryModules"`
-	DemoOnly      bool               `json:"demoOnly,omitempty"` // started with --demo: real data is not available
+	Libraries     []NameVal          `json:"libraries"`
+	Restore       []RestoreGame      `json:"restore"`       // every game with save backups, for the restore tab
+	BackupRoot    string             `json:"backupRoot"`    // folder holding the save backups
+	ActiveAccount string             `json:"activeAccount"` // account Steam is signed in with now (or last)
+	MainAccountID string             `json:"mainAccountId"`
+	RemoteURLs    []RemoteURL        `json:"remoteUrls"`          // addresses a phone can open (when phone access is on)      // the main account setting resolved to an id          // Steam library folders and how many installed games each holds
+	DemoOnly      bool               `json:"demoOnly,omitempty"`  // started with --demo: real data is not available
+	NeedSetup     bool               `json:"needSetup,omitempty"` // first run: the page shows the setup screen only
+	Setup         *SetupInfo         `json:"setup,omitempty"`
 }
 
 type openProcRec struct {
@@ -147,6 +158,10 @@ type persisted struct {
 	LastVals      map[string]map[string]float64 `json:"lastVals"`
 	Mine          map[string]map[string]float64 `json:"mine"`
 	BackupMark    map[string]string             `json:"backupMark"`
+	ShortcutVer   int                           `json:"shortcutVer,omitempty"`
+	RemoteTokens  map[string]int64              `json:"remoteTokens,omitempty"` // phones logged in with the PIN // desktop shortcut made by the app (version of how)
+	BackupRoot    string                        `json:"backupRoot,omitempty"`   // chosen once, so moving GameLog.exe does not split the backups
+	SetupDone     bool                          `json:"setupDone,omitempty"`    // the first-run screen (Steam folder, main account) was answered
 	Names         map[string]string             `json:"names"`
 	Manual        []ManualEntry                 `json:"manual"`
 	Config        Config                        `json:"config"`
@@ -183,7 +198,7 @@ type Tracker struct {
 
 	db       persisted
 	dbmu     sync.Mutex
-	prevLive map[string]bool
+	prevLive map[string]string // Steam-log-only games live at the last rebuild -> account
 
 	deepCache map[string]cacheEntry[*Deep]
 	heurCache map[string]cacheEntry[*HeurResult]
@@ -214,17 +229,35 @@ type Tracker struct {
 	bkMu      sync.Mutex
 	bkPending map[string]bool
 	stopped   bool // Shutdown ran: no new sessions are opened
+
+	backupRoot string             // where save backups live (Documents\GameLog\SaveBackups next to the exe)
+	names      gameNames          // game names for backup folder names
+	accounts   map[string]Account // Steam accounts on this PC, from the last rebuild
+	initTried  map[string]bool    // games already given a first backup try this run
+	remoteKick chan struct{}      // phone access setting changed
+	port       int                // the dashboard's port
+	baseSteam  string             // folders found at start, before settings
+	baseDocs   []string
+	setupCh    chan struct{} // open while the first-run screen waits for an answer
 }
+
+// idleFn is how long the user has not touched keyboard, mouse or gamepad (replaceable in tests).
+var idleFn = idleSeconds
 
 var palette = []string{"#e5484d", "#f0b429", "#3e8ef7", "#12b39a", "#9b6bff", "#ff7a2f", "#7fb236", "#e45ba0", "#46b4e8", "#c08552", "#7b7ff0", "#2fae73", "#d6a21b", "#ef6a3a", "#1aa3b8", "#a874f0"}
 
 func NewTracker(env *Env) *Tracker {
-	t := &Tracker{env: env, subs: map[chan int64]bool{}, prevLive: map[string]bool{},
+	t := &Tracker{env: env, subs: map[chan int64]bool{}, prevLive: map[string]string{},
 		deepCache: map[string]cacheEntry[*Deep]{}, heurCache: map[string]cacheEntry[*HeurResult]{},
 		procOpen: map[string]*procSess{}, manCache: map[string]BackupInfo{}, bkPending: map[string]bool{}}
 	_ = os.MkdirAll(env.DataDir, 0o755)
+	existed := false
 	if b, err := os.ReadFile(filepath.Join(env.DataDir, "gamelog.json")); err == nil {
+		existed = true
 		_ = json.Unmarshal(b, &t.db)
+	}
+	if env.Dev || (existed && t.db.SchemaVersion < 5) {
+		t.db.SetupDone = true // data from before the first-run screen (1.5.0): nothing to ask
 	}
 	if t.db.TrackingSince == 0 {
 		t.db.TrackingSince = time.Now().Unix()
@@ -250,6 +283,12 @@ func NewTracker(env *Env) *Tracker {
 	if t.db.SchemaVersion < 2 {
 		t.db.SchemaVersion = 2
 	}
+	if t.db.SchemaVersion < 4 {
+		// save backups for shared accounts: your own account is left out by default
+		if t.db.Config.MainAccount == "" {
+			t.db.Config.MainAccount = mainAccountDefault()
+		}
+	}
 	if t.db.SchemaVersion < 3 {
 		// stat baselines are now kept per account ("app|account"); old per-game ones mixed accounts
 		for k := range t.db.LastVals {
@@ -260,6 +299,20 @@ func NewTracker(env *Env) *Tracker {
 		t.db.Gaps = dedupGaps(t.db.Gaps)
 		t.db.SchemaVersion = 3
 	}
+	if t.db.SchemaVersion < 5 {
+		t.db.SchemaVersion = 5 // 5: setupDone is kept in the file
+	}
+	t.backupRoot = t.db.BackupRoot
+	// the shared build always uses GameLog-data\SaveBackups: the folder travels with the exe
+	if fi, err := os.Stat(t.backupRoot); t.backupRoot == "" || err != nil || !fi.IsDir() || env.Dev || shareEdition() {
+		t.backupRoot = backupRootFor(env)
+	}
+	t.db.BackupRoot = t.backupRoot
+	_ = os.MkdirAll(t.backupRoot, 0o755)
+	migrateBackups(filepath.Join(env.DataDir, "backups"), t.backupRoot)
+	t.names.set(t.db.Names)
+	t.initTried = map[string]bool{}
+	t.remoteKick = make(chan struct{}, 1)
 	// sessions that were open when the app or PC stopped: close them at the last heartbeat
 	for _, o := range t.db.OpenProc {
 		if o.LastSeen-o.Start >= 60 {
@@ -270,7 +323,48 @@ func NewTracker(env *Env) *Tracker {
 	t.liveSlot = map[string]string{}
 	setLang(t.db.Config.Lang)
 	t.applyConfig()
+	if !t.db.SetupDone {
+		t.setupCh = make(chan struct{})
+	}
 	return t
+}
+
+// fillEmpty turns missing lists into empty ones: a new install with no sessions yet must still render
+// (the page iterates these without checking for null).
+func (st *State) fillEmpty() {
+	if st.Games == nil {
+		st.Games = []GameView{}
+	}
+	if st.Sessions == nil {
+		st.Sessions = []Session{}
+	}
+	if st.Events == nil {
+		st.Events = []DayEvent{}
+	}
+	if st.Live == nil {
+		st.Live = []LiveInfo{}
+	}
+	if st.Accounts == nil {
+		st.Accounts = map[string]Account{}
+	}
+	if st.ManualKinds == nil {
+		st.ManualKinds = []NameVal2{}
+	}
+	if st.AntiCheat == nil {
+		st.AntiCheat = []string{}
+	}
+	if st.Restore == nil {
+		st.Restore = []RestoreGame{}
+	}
+	if st.Libraries == nil {
+		st.Libraries = []NameVal{}
+	}
+	if st.Overall.Traits == nil {
+		st.Overall.Traits = []Trait{}
+	}
+	if st.Overall.Genres == nil {
+		st.Overall.Genres = []NameVal{}
+	}
 }
 
 // Demo returns the sample dataset in the current language.
@@ -295,23 +389,36 @@ func setMine(m map[string]map[string]int64, app, api string, at int64) {
 	}
 }
 
+// applyConfig rebuilds the folders from the detected defaults plus the settings, so removing an extra
+// Documents folder or clearing the Steam path takes effect at once.
 func (t *Tracker) applyConfig() {
 	c := t.db.Config
+	if t.baseSteam == "" {
+		t.baseSteam = t.env.Steam
+		t.baseDocs = append([]string(nil), t.env.Documents...)
+	}
+	steam := t.baseSteam
 	if c.SteamPath != "" {
 		if _, err := os.Stat(c.SteamPath); err == nil {
-			t.env.Steam = c.SteamPath
+			steam = c.SteamPath
 		}
 	}
+	docs := append([]string(nil), t.baseDocs...)
 	for _, d := range c.ExtraDocs {
 		found := false
-		for _, x := range t.env.Documents {
+		for _, x := range docs {
 			if strings.EqualFold(x, d) {
 				found = true
 			}
 		}
 		if !found {
-			t.env.Documents = append(t.env.Documents, d)
+			docs = append(docs, d)
 		}
+	}
+	changedSteam := steam != t.env.Steam
+	t.env.Steam, t.env.Documents = steam, docs
+	if changedSteam {
+		t.env.RefreshLibraries()
 	}
 	t.detectAt = time.Time{}
 	t.saveCacheAt = time.Time{}
@@ -681,7 +788,7 @@ func (t *Tracker) tickProcesses() bool {
 		if a := t.apps[id]; a != nil {
 			name = a.Name
 		}
-		t.scheduleBackup(id, name, files, s.Slots)
+		t.scheduleBackup(id, name, ps.account, "auto", files, s.Slots)
 	}
 	// heartbeat: remember open sessions so a crash or power cut loses at most 30 seconds.
 	// Nothing is written while no game runs.
@@ -710,7 +817,14 @@ func (t *Tracker) tickProcesses() bool {
 
 // scheduleBackup is the one place automatic backups start from: a few seconds after a game closes,
 // at most one at a time per game.
-func (t *Tracker) scheduleBackup(app, name string, files, slots []string) {
+// Games played on the main account are skipped: Steam Cloud already keeps those saves.
+// Must be called with dbmu held.
+func (t *Tracker) scheduleBackup(app, name, acct, reason string, files, slots []string) {
+	if t.isMainAccount(acct) {
+		log.Printf("backup %s skipped: played on the main account", app)
+		return
+	}
+	files = filesOfAccount(files, acct) // other accounts' save folders stay out
 	if len(files) == 0 {
 		return
 	}
@@ -728,7 +842,7 @@ func (t *Tracker) scheduleBackup(app, name string, files, slots []string) {
 			t.bkMu.Unlock()
 		}()
 		time.Sleep(3 * time.Second) // let the game and Steam Cloud finish writing
-		id, err := t.makeBackup(app, name, "auto", files, slots, false, "")
+		id, err := t.makeBackupAcct(app, name, reason, acct, files, slots, false, "")
 		if err != nil {
 			log.Printf("backup %s: %v", app, err)
 			return
@@ -778,18 +892,29 @@ func (t *Tracker) noteClock() bool {
 	}
 	t.lastWall = now
 	if t.db.Config.AfkEnabled && len(t.procOpen) > 0 {
-		idle := idleSeconds()
+		idle := idleFn()
 		limit := int64(t.db.Config.afkMinutes() * 60)
 		switch {
 		case idle >= limit && t.afkFrom == 0:
 			t.afkFrom = now.Unix() - idle
+			// never reach back before the newest open game started (idle may predate it, e.g. a non-XInput pad)
+			for _, ps := range t.procOpen {
+				if ps.start > t.afkFrom {
+					t.afkFrom = ps.start
+				}
+			}
+			changed = true // the page shows AFK and stops the clock right away
 		case idle < limit && t.afkFrom != 0:
-			t.db.Gaps = append(t.db.Gaps, Gap{From: t.afkFrom, To: now.Unix() - idle, Kind: "afk"})
+			if to := now.Unix() - idle; to > t.afkFrom {
+				t.db.Gaps = append(t.db.Gaps, Gap{From: t.afkFrom, To: to, Kind: "afk"})
+			}
 			t.afkFrom = 0
 			changed = true
 		}
 	} else if t.afkFrom != 0 {
-		t.db.Gaps = append(t.db.Gaps, Gap{From: t.afkFrom, To: now.Unix(), Kind: "afk"})
+		if now.Unix() > t.afkFrom {
+			t.db.Gaps = append(t.db.Gaps, Gap{From: t.afkFrom, To: now.Unix(), Kind: "afk"})
+		}
 		t.afkFrom = 0
 		changed = true
 	}
@@ -808,10 +933,15 @@ func (t *Tracker) Rebuild() {
 	t.dbmu.Lock()
 	defer t.dbmu.Unlock()
 	setLang(t.db.Config.Lang)
+	if !t.db.SetupDone {
+		t.publish(t.setupStateLocked())
+		return
+	}
 	env := t.env
 	env.RefreshLibraries()
 	apps := LoadApps(env)
 	accounts := LoadAccounts(env)
+	t.accounts = accounts
 	now := time.Now()
 
 	fresh, folderNames := ParseProcessLog(t.logPaths("gameprocess_log"))
@@ -1086,6 +1216,12 @@ func (t *Tracker) Rebuild() {
 		}
 		statMap := map[string]float64{}
 		if gv.Stats != nil {
+			// the table shows the account that played this game last, from that account's own file:
+			// never another account's numbers. No own file for it, no table.
+			shown := lastPlayedAccount(byApp[id], now.Unix(), mainAccountID(t.db.Config.MainAccount, accounts))
+			gv.Stats.AccountID = shown
+			gv.Stats.Account = acctDisplay(accounts, shown)
+			gv.Stats.Stats = gv.Stats.statsOf(shown)
 			mine := t.db.Mine[id]
 			if mine == nil {
 				mine = map[string]float64{}
@@ -1189,18 +1325,38 @@ func (t *Tracker) Rebuild() {
 
 	// games the process watcher does not see (Steam log only): back up when Steam says they stopped.
 	// Watched games are backed up by tickProcesses.
-	for app := range t.prevLive {
+	t.names.set(names)
+	for app, acct := range t.prevLive {
 		if !liveNow[app] {
-			t.scheduleBackup(app, names[app], saveFiles[app], nil)
+			t.scheduleBackup(app, names[app], acct, "auto", saveFiles[app], nil)
 		}
 	}
-	t.prevLive = map[string]bool{}
-	for app := range liveNow {
-		if t.procOpen[app] == nil {
-			t.prevLive[app] = true
+	t.prevLive = map[string]string{}
+	for _, l := range live {
+		if t.procOpen[l.App] == nil {
+			t.prevLive[l.App] = l.Account
 		}
 	}
 	t.liveApps = liveNow
+	// saves that existed before this feature (or before a game was first played here): one first backup
+	// for installed games last played on a shared account
+	t.tidyBackupDirs()
+	haveBackup := map[string]bool{}
+	for _, a := range t.backupApps() {
+		haveBackup[a] = true
+	}
+	for id := range apps {
+		ss := byApp[id]
+		if haveBackup[id] || t.initTried[id] || liveNow[id] || len(ss) == 0 || len(saveFiles[id]) == 0 {
+			continue
+		}
+		acct := ss[len(ss)-1].Account
+		if acct == "" || t.isMainAccount(acct) {
+			continue
+		}
+		t.initTried[id] = true
+		t.scheduleBackup(id, names[id], acct, "initial", saveFiles[id], nil)
+	}
 
 	var gameSessions []Session
 	for _, s := range sessions {
@@ -1239,8 +1395,39 @@ func (t *Tracker) Rebuild() {
 		AntiCheat: t.antiCheat, LastBackup: lastB, LiveSlots: liveSlots, Gaps: len(t.db.Gaps), Lang: lang(),
 		Telemetry: len(telemetryHooks),
 	}
-	st.BackupBytes, st.BackupFiles = backupTotal(env.DataDir)
+	st.BackupBytes, st.BackupFiles = backupTotal(t.backupRoot)
+	installed := map[string]bool{}
+	for id := range apps {
+		installed[id] = true
+	}
+	st.Restore = t.restoreList(installed, liveNow)
+	st.BackupRoot = t.backupRoot
+	st.ActiveAccount = activeSteamAccount()
+	if st.ActiveAccount == "" {
+		st.ActiveAccount = mostRecentAccount(env)
+	}
+	st.MainAccountID = mainAccountID(t.db.Config.MainAccount, accounts)
+	if t.db.Config.RemoteEnabled && t.port > 0 {
+		st.RemoteURLs = remoteURLs(t.port)
+	}
+	libCount := map[string]float64{}
+	for _, l := range env.Libraries {
+		libCount[strings.ToLower(filepath.Clean(l))] += 0
+	}
+	for id, a := range apps {
+		if a.Library != "" && isGame[id] {
+			libCount[strings.ToLower(filepath.Clean(a.Library))]++
+		}
+	}
+	for _, l := range env.Libraries {
+		k := strings.ToLower(filepath.Clean(l))
+		if v, ok := libCount[k]; ok {
+			st.Libraries = append(st.Libraries, NameVal{Name: l, Value: v})
+			delete(libCount, k)
+		}
+	}
 	t.save()
+	st.fillEmpty()
 	t.publish(st)
 }
 
@@ -1322,15 +1509,6 @@ func contains(a []string, s string) bool {
 
 var nonGameExtra = map[string]bool{"3548580": true} // Chill with You (lo-fi timer)
 
-func endedRecently(ss []Session, now time.Time) bool {
-	for i := len(ss) - 1; i >= 0; i-- {
-		if now.Unix()-ss[i].End < 30*60 {
-			return true
-		}
-	}
-	return false
-}
-
 // ---------- loop ----------
 
 func (t *Tracker) fingerprint(apps []string) string {
@@ -1351,17 +1529,18 @@ func (t *Tracker) fingerprint(apps []string) string {
 			stat(f)
 		}
 	}
+	t.dbmu.Lock() // settings reset saveCacheAt under the lock
 	if t.saveCache == nil || time.Since(t.saveCacheAt) > time.Minute {
-		t.dbmu.Lock()
 		t.saveCache = map[string][]string{}
 		for _, a := range apps {
 			t.saveCache[a] = t.saveFilesFor(a)
 		}
-		t.dbmu.Unlock()
 		t.saveCacheAt = time.Now()
 	}
+	cache := t.saveCache
+	t.dbmu.Unlock()
 	for _, a := range apps {
-		for _, f := range t.saveCache[a] {
+		for _, f := range cache[a] {
 			stat(f)
 		}
 	}
@@ -1369,6 +1548,10 @@ func (t *Tracker) fingerprint(apps []string) string {
 }
 
 func (t *Tracker) Run(stop <-chan struct{}) {
+	if !t.waitSetup(stop) {
+		return
+	}
+	go t.ensureShortcut() // desktop shortcut, made by Windows itself
 	tick := time.NewTicker(4 * time.Second)
 	defer tick.Stop()
 	var appsCache []string
@@ -1476,9 +1659,11 @@ func (t *Tracker) SetSaveDir(app, path, op string) error {
 
 func (t *Tracker) SetConfig(c Config) error {
 	if c.SteamPath != "" {
-		if _, err := os.Stat(filepath.Join(c.SteamPath, "steamapps")); err != nil {
-			return fmt.Errorf(T("thư mục %s không giống thư mục Steam (thiếu steamapps)"), c.SteamPath)
+		chk := checkSteamDir(c.SteamPath)
+		if !chk.OK {
+			return errors.New(chk.Error)
 		}
+		c.SteamPath = chk.Path
 	}
 	t.dbmu.Lock()
 	cur := t.db.Config
@@ -1490,6 +1675,8 @@ func (t *Tracker) SetConfig(c Config) error {
 	cur.AfkMinutes = c.AfkMinutes
 	cur.BackupKeep = c.BackupKeep
 	cur.BackupMaxMB = c.BackupMaxMB
+	cur.MainAccount = strings.TrimSpace(c.MainAccount)
+	// phone access and its PIN change only through SetRemote
 	if c.Lang == "vi" || c.Lang == "en" || c.Lang == "de" {
 		cur.Lang = c.Lang
 	}
@@ -1512,7 +1699,9 @@ type exportFile struct {
 func (t *Tracker) Export() ([]byte, error) {
 	t.dbmu.Lock()
 	defer t.dbmu.Unlock()
-	return json.MarshalIndent(exportFile{App: "GameLog", Version: Version, Config: t.db.Config, Manual: t.db.Manual}, "", " ")
+	cfg := t.db.Config
+	cfg.RemotePIN = "" // the phone PIN is not part of a settings file
+	return json.MarshalIndent(exportFile{App: "GameLog", Version: Version, Config: cfg, Manual: t.db.Manual}, "", " ")
 }
 
 func (t *Tracker) Import(x exportFile) {
@@ -1542,14 +1731,18 @@ func (t *Tracker) mergeConfig(x Config) {
 		c.Lang = x.Lang
 		setLang(c.Lang)
 	}
+	c.AfkEnabled = x.AfkEnabled // always in files since 1.2; older files leave it off, the default
 	if x.AfkMinutes > 0 {
-		c.AfkEnabled, c.AfkMinutes = x.AfkEnabled, x.AfkMinutes
+		c.AfkMinutes = x.AfkMinutes
 	}
 	if x.BackupKeep > 0 {
 		c.BackupKeep = x.BackupKeep
 	}
 	if x.BackupMaxMB > 0 {
 		c.BackupMaxMB = x.BackupMaxMB
+	}
+	if x.MainAccount != "" {
+		c.MainAccount = x.MainAccount
 	}
 	if c.SaveDirs == nil {
 		c.SaveDirs = map[string][]string{}
@@ -1603,7 +1796,10 @@ type fullExport struct {
 func (t *Tracker) ExportFull() ([]byte, error) {
 	t.dbmu.Lock()
 	defer t.dbmu.Unlock()
-	return json.MarshalIndent(fullExport{App: "GameLog", Version: Version, Kind: "full", DB: t.db}, "", " ")
+	db := t.db
+	db.Config.RemotePIN = ""
+	db.RemoteTokens = nil // logged-in phone sessions are not exported
+	return json.MarshalIndent(fullExport{App: "GameLog", Version: Version, Kind: "full", DB: db}, "", " ")
 }
 
 // ImportFull merges a full export into the current data (nothing is deleted).
@@ -1681,11 +1877,15 @@ func (t *Tracker) gameName(app string) string {
 func (t *Tracker) BackupNow(app string) (string, error) {
 	t.dbmu.Lock()
 	fs := t.saveFilesFor(app)
+	acct := activeSteamAccount()
+	if acct == "" {
+		acct = mostRecentAccount(t.env)
+	}
 	t.dbmu.Unlock()
 	if len(fs) == 0 {
 		return "", errors.New(T("chưa tìm thấy file save nào của game này"))
 	}
-	id, err := t.makeBackup(app, t.gameName(app), "manual", fs, nil, true, "")
+	id, err := t.makeBackupAcct(app, t.gameName(app), "manual", acct, fs, nil, true, "")
 	return id, err
 }
 
@@ -1699,7 +1899,7 @@ func dedupGaps(gs []Gap) []Gap {
 	})
 	out := make([]Gap, 0, len(gs))
 	for i, g := range gs {
-		if i > 0 && g == gs[i-1] {
+		if g.To <= g.From || (i > 0 && g == gs[i-1]) { // reversed gaps from older versions are dropped too
 			continue
 		}
 		out = append(out, g)
@@ -1708,4 +1908,30 @@ func dedupGaps(gs []Gap) []Gap {
 		out = out[len(out)-3000:]
 	}
 	return out
+}
+
+// ensureShortcut puts a GameLog shortcut on the desktop once (again only when the way it is made changes),
+// so deleting it yourself is respected.
+func (t *Tracker) ensureShortcut() {
+	const ver = 1
+	t.dbmu.Lock()
+	done := t.db.ShortcutVer >= ver
+	t.dbmu.Unlock()
+	if done || t.env.Dev || otherInstall { // the owner trying the shared build keeps his own GameLog.lnk
+		return
+	}
+	ico := filepath.Join(t.env.DataDir, "gamelog-app.ico") // not the tray's file, written at the same moment
+	if err := os.WriteFile(ico, makeIcon(), 0o644); err != nil {
+		log.Printf("shortcut icon: %v", err)
+		return
+	}
+	if err := createDesktopShortcut(exePath(), ico); err != nil {
+		log.Printf("desktop shortcut: %v", err)
+		return
+	}
+	log.Printf("desktop shortcut created for %s", exePath())
+	t.dbmu.Lock()
+	t.db.ShortcutVer = ver
+	t.save()
+	t.dbmu.Unlock()
 }

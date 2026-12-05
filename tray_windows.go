@@ -3,9 +3,7 @@
 package main
 
 import (
-	"encoding/binary"
 	"log"
-	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -158,9 +156,11 @@ func trayMenu(hwnd uintptr) {
 		auto |= mfChecked
 	}
 	pAppendMenuW.Call(m, mfString, 1, uintptr(unsafe.Pointer(utf16p(T("Mở bảng theo dõi")))))
-	pAppendMenuW.Call(m, mfString, 2, uintptr(unsafe.Pointer(utf16p(T("Mở thư mục backup")))))
-	pAppendMenuW.Call(m, mfSeparator, 0, 0)
-	pAppendMenuW.Call(m, auto, 3, uintptr(unsafe.Pointer(utf16p(T("Tự chạy cùng Windows")))))
+	if trayBackup != nil { // sample-data mode has no backups and must not touch the real Windows startup entry
+		pAppendMenuW.Call(m, mfString, 2, uintptr(unsafe.Pointer(utf16p(T("Mở thư mục backup")))))
+		pAppendMenuW.Call(m, mfSeparator, 0, 0)
+		pAppendMenuW.Call(m, auto, 3, uintptr(unsafe.Pointer(utf16p(T("Tự chạy cùng Windows")))))
+	}
 	pAppendMenuW.Call(m, mfSeparator, 0, 0)
 	pAppendMenuW.Call(m, mfString, 4, uintptr(unsafe.Pointer(utf16p(T("Thoát GameLog")))))
 	var pt pointT
@@ -173,8 +173,13 @@ func trayMenu(hwnd uintptr) {
 	case 1:
 		go trayOpen()
 	case 2:
-		go trayBackup()
+		if trayBackup != nil {
+			go trayBackup()
+		}
 	case 3:
+		if trayBackup == nil {
+			break
+		}
 		go func() { _ = SetAutostart(!AutostartEnabled()) }()
 	case 4:
 		go trayQuit()
@@ -243,59 +248,4 @@ func stopTray() {
 	if trayHwnd != 0 {
 		pPostMessageW.Call(trayHwnd, wmClose, 0, 0)
 	}
-}
-
-// makeIcon draws a 32×32 icon: crossed swords on an oxblood tile.
-func makeIcon() []byte {
-	const n = 32
-	px := make([]byte, n*n*4)
-	type seg struct{ x1, y1, x2, y2, w float64 }
-	segs := []seg{{7, 7, 22, 22, 1.6}, {25, 7, 10, 22, 1.6}, {19, 25, 25, 19, 1.4}, {7, 19, 13, 25, 1.4}, {22, 22, 26, 26, 1.8}, {10, 22, 6, 26, 1.8}}
-	dist := func(x, y float64, s seg) float64 {
-		dx, dy := s.x2-s.x1, s.y2-s.y1
-		t := ((x-s.x1)*dx + (y-s.y1)*dy) / (dx*dx + dy*dy)
-		t = math.Max(0, math.Min(1, t))
-		return math.Hypot(x-(s.x1+t*dx), y-(s.y1+t*dy))
-	}
-	for y := 0; y < n; y++ {
-		for x := 0; x < n; x++ {
-			fx, fy := float64(x)+0.5, float64(y)+0.5
-			// rounded tile
-			r := 6.0
-			cx, cy := math.Max(r, math.Min(n-r, fx)), math.Max(r, math.Min(n-r, fy))
-			inside := math.Hypot(fx-cx, fy-cy) <= r
-			var b, g, rr, a byte
-			if inside {
-				rr, g, b, a = 0x3a, 0x0e, 0x16, 0xff
-				for _, s := range segs {
-					if dist(fx, fy, s) <= s.w {
-						rr, g, b = 0xfc, 0xf0, 0xf2
-						break
-					}
-				}
-			}
-			row := n - 1 - y // bottom-up
-			i := (row*n + x) * 4
-			px[i], px[i+1], px[i+2], px[i+3] = b, g, rr, a
-		}
-	}
-	mask := make([]byte, n*4) // 32 rows × 4 bytes, all opaque via alpha
-	img := make([]byte, 40)
-	binary.LittleEndian.PutUint32(img[0:], 40)
-	binary.LittleEndian.PutUint32(img[4:], n)
-	binary.LittleEndian.PutUint32(img[8:], n*2)
-	binary.LittleEndian.PutUint16(img[12:], 1)
-	binary.LittleEndian.PutUint16(img[14:], 32)
-	binary.LittleEndian.PutUint32(img[20:], uint32(len(px)+len(mask)))
-	img = append(img, px...)
-	img = append(img, mask...)
-	out := make([]byte, 22)
-	binary.LittleEndian.PutUint16(out[2:], 1)
-	binary.LittleEndian.PutUint16(out[4:], 1)
-	out[6], out[7] = n, n
-	binary.LittleEndian.PutUint16(out[10:], 1)
-	binary.LittleEndian.PutUint16(out[12:], 32)
-	binary.LittleEndian.PutUint32(out[14:], uint32(len(img)))
-	binary.LittleEndian.PutUint32(out[18:], 22)
-	return append(out, img...)
 }

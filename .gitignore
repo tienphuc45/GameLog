@@ -6,3 +6,5 @@ dist/
 # local data / dev runs
 _gamelog/
 *.log
+GuiBanBe/
+GameLog-data/
