@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const Version = "1.5.1"
+const Version = "2.0"
 
 const schemaVersion = 5
 
@@ -34,6 +34,7 @@ type GameView struct {
 	ID          string        `json:"id"`
 	Name        string        `json:"name"`
 	Genre       string        `json:"genre"`
+	GenreKey    string        `json:"gk"` // the same in every language, for the icon
 	Color       string        `json:"color"`
 	Installed   bool          `json:"installed"`
 	Play        PlayStats     `json:"play"`
@@ -68,7 +69,8 @@ type Config struct {
 	SaveDirs      map[string][]string `json:"saveDirs,omitempty"`
 	IgnoreDirs    map[string][]string `json:"ignoreDirs,omitempty"`
 	Theme         string              `json:"theme,omitempty"`
-	Lang          string              `json:"lang,omitempty"` // vi, en, de
+	Icons         string              `json:"icons,omitempty"` // icon set: menu (empty), colour, plain
+	Lang          string              `json:"lang,omitempty"`  // vi, en, de
 	Telemetry     bool                `json:"telemetry"`
 	AfkEnabled    bool                `json:"afkEnabled"`
 	AfkMinutes    int                 `json:"afkMinutes,omitempty"`
@@ -77,6 +79,17 @@ type Config struct {
 	MainAccount   string              `json:"mainAccount"`
 	RemoteEnabled bool                `json:"remoteEnabled"`       // phone access (LAN / Tailscale) with a PIN
 	RemotePIN     string              `json:"remotePin,omitempty"` // your own account (login, profile name or id): its games are not auto-backed up
+	Offline       bool                `json:"offline"`             // never use the internet
+	MidOff        bool                `json:"midOff"`              // no save points while playing
+	MidMinutes    int                 `json:"midMinutes,omitempty"`
+	MidDays       int                 `json:"midDays,omitempty"`
+	MirrorDir     string              `json:"mirrorDir,omitempty"` // second copy of every backup, on another drive
+	ShowSpoilers  bool                `json:"showSpoilers"`        // names of bosses and story achievements before you got them
+	HideTabs      []string            `json:"hideTabs,omitempty"`  // tabs you do not want to see
+	LolID         string              `json:"lolId,omitempty"`     // Riot ID, name#tag
+	LolRegion     string              `json:"lolRegion,omitempty"`
+	LolKey        string              `json:"lolKey,omitempty"` // Riot API key: never leaves the data file (see scrubConfig)
+	ChessUser     string              `json:"chessUser,omitempty"`
 }
 
 func (c Config) afkMinutes() int {
@@ -84,6 +97,26 @@ func (c Config) afkMinutes() int {
 		return 15
 	}
 	return c.AfkMinutes
+}
+
+func (c Config) midMinutes() int {
+	if c.MidMinutes <= 0 {
+		return 10
+	}
+	return c.MidMinutes
+}
+
+func (c Config) midDays() int {
+	if c.MidDays <= 0 {
+		return 7
+	}
+	return c.MidDays
+}
+
+// scrubConfig is the config as it may leave the data file: without the Riot key.
+func scrubConfig(c Config) Config {
+	c.LolKey = ""
+	return c
 }
 
 func (c Config) backupKeep() int {
@@ -103,6 +136,7 @@ func (c Config) backupMaxBytes() int64 {
 type State struct {
 	Generated     int64              `json:"generated"`
 	Version       string             `json:"version"`
+	Build         int64              `json:"build,omitempty"` // tells two builds of one version apart (updates)
 	Demo          bool               `json:"demo,omitempty"`
 	Games         []GameView         `json:"games"`
 	Sessions      []Session          `json:"sessions"`
@@ -136,6 +170,11 @@ type State struct {
 	DemoOnly      bool               `json:"demoOnly,omitempty"`  // started with --demo: real data is not available
 	NeedSetup     bool               `json:"needSetup,omitempty"` // first run: the page shows the setup screen only
 	Setup         *SetupInfo         `json:"setup,omitempty"`
+	Finished      map[string]int64   `json:"finished"`   // games you finished: app -> when, the first time
+	Finishes      map[string][]int64 `json:"finishes"`   // every time you finished them, oldest first
+	FinishSkip    map[string]int64   `json:"finishSkip"` // "not now" to the question whether a game is finished
+	HasLolKey     bool               `json:"hasLolKey"`
+	Mirror        *MirrorInfo        `json:"mirror,omitempty"`
 }
 
 type openProcRec struct {
@@ -163,6 +202,12 @@ type persisted struct {
 	BackupRoot    string                        `json:"backupRoot,omitempty"`   // chosen once, so moving GameLog.exe does not split the backups
 	SetupDone     bool                          `json:"setupDone,omitempty"`    // the first-run screen (Steam folder, main account) was answered
 	Names         map[string]string             `json:"names"`
+	StoreNames    map[string]string             `json:"storeNames,omitempty"` // names from the Steam store, for games this PC only knows by id or folder
+	Finished      map[string]int64              `json:"finished,omitempty"`   // the first time; Finishes holds the later ones too
+	Finishes      map[string][]int64            `json:"finishes,omitempty"`
+	FinishSkip    map[string]int64              `json:"finishSkip,omitempty"`
+	Pins          map[string]map[string]string  `json:"pins,omitempty"`    // app -> backup id -> label: never deleted
+	MidMark       map[string]bool               `json:"midMark,omitempty"` // the newest backup of this game is a save point
 	Manual        []ManualEntry                 `json:"manual"`
 	Config        Config                        `json:"config"`
 }
@@ -181,6 +226,8 @@ type procSess struct {
 	acctStats map[string]map[string]float64 // per account: Steam stats at session start
 	missing   int64                         // when the game's processes were last seen gone (grace period)
 	lastSeen  int64
+	midAt     int64          // when the last save point was taken (or the session began)
+	midSig    map[string]sig // the save files as of then
 }
 
 type cacheEntry[T any] struct {
@@ -193,13 +240,14 @@ type Tracker struct {
 	mu   sync.RWMutex
 	st   *State
 	ver  int64
-	subs map[chan int64]bool
+	subs map[chan pushMsg]bool
 	smu  sync.Mutex
 
 	db       persisted
 	dbmu     sync.Mutex
 	prevLive map[string]string // Steam-log-only games live at the last rebuild -> account
 
+	ach       *achStore
 	deepCache map[string]cacheEntry[*Deep]
 	heurCache map[string]cacheEntry[*HeurResult]
 	detect    map[string][]string
@@ -236,8 +284,15 @@ type Tracker struct {
 	initTried  map[string]bool    // games already given a first backup try this run
 	remoteKick chan struct{}      // phone access setting changed
 	port       int                // the dashboard's port
+	newInstall bool               // first start of the personal build: nothing was asked
 	baseSteam  string             // folders found at start, before settings
 	baseDocs   []string
+	nameTried  map[string]bool   // apps already looked up on the store this run
+	abrupt     map[string]string // sessions cut off by a crash or power loss, found at start: app -> account
+	mirror     MirrorInfo
+	mirrorMu   sync.Mutex
+	lol        *lolStore
+	chess      *chessStore
 	setupCh    chan struct{} // open while the first-run screen waits for an answer
 }
 
@@ -247,7 +302,7 @@ var idleFn = idleSeconds
 var palette = []string{"#e5484d", "#f0b429", "#3e8ef7", "#12b39a", "#9b6bff", "#ff7a2f", "#7fb236", "#e45ba0", "#46b4e8", "#c08552", "#7b7ff0", "#2fae73", "#d6a21b", "#ef6a3a", "#1aa3b8", "#a874f0"}
 
 func NewTracker(env *Env) *Tracker {
-	t := &Tracker{env: env, subs: map[chan int64]bool{}, prevLive: map[string]string{},
+	t := &Tracker{env: env, subs: map[chan pushMsg]bool{}, prevLive: map[string]string{},
 		deepCache: map[string]cacheEntry[*Deep]{}, heurCache: map[string]cacheEntry[*HeurResult]{},
 		procOpen: map[string]*procSess{}, manCache: map[string]BackupInfo{}, bkPending: map[string]bool{}}
 	_ = os.MkdirAll(env.DataDir, 0o755)
@@ -302,6 +357,17 @@ func NewTracker(env *Env) *Tracker {
 	if t.db.SchemaVersion < 5 {
 		t.db.SchemaVersion = 5 // 5: setupDone is kept in the file
 	}
+	if t.db.SchemaVersion < 6 { // 6: internet use, League and chess accounts
+		t.db.SchemaVersion = 6
+		c := &t.db.Config
+		c.Offline = shareEdition() // the shared edition stays off the internet until you allow it
+		if c.LolID == "" && presetLol != "" {
+			c.LolID, c.LolRegion = presetLol, presetLolRegion
+		}
+		if c.ChessUser == "" {
+			c.ChessUser = presetChess
+		}
+	}
 	t.backupRoot = t.db.BackupRoot
 	// the shared build always uses GameLog-data\SaveBackups: the folder travels with the exe
 	if fi, err := os.Stat(t.backupRoot); t.backupRoot == "" || err != nil || !fi.IsDir() || env.Dev || shareEdition() {
@@ -312,17 +378,22 @@ func NewTracker(env *Env) *Tracker {
 	migrateBackups(filepath.Join(env.DataDir, "backups"), t.backupRoot)
 	t.names.set(t.db.Names)
 	t.initTried = map[string]bool{}
+	t.nameTried, t.abrupt = map[string]bool{}, map[string]string{}
+	t.ach = newAchStore()
+	t.lol, t.chess = newLolStore(filepath.Join(env.DataDir, "lol")), newChessStore(filepath.Join(env.DataDir, "chess"))
 	t.remoteKick = make(chan struct{}, 1)
 	// sessions that were open when the app or PC stopped: close them at the last heartbeat
 	for _, o := range t.db.OpenProc {
 		if o.LastSeen-o.Start >= 60 {
 			t.db.ProcSessions = append(t.db.ProcSessions, Session{App: o.App, Start: o.Start, End: o.LastSeen, Account: o.Account, Source: "process", Abrupt: true})
+			t.abrupt[o.App] = o.Account
 		}
 	}
 	t.db.OpenProc = nil
 	t.liveSlot = map[string]string{}
 	setLang(t.db.Config.Lang)
 	t.applyConfig()
+	t.skipSetup()
 	if !t.db.SetupDone {
 		t.setupCh = make(chan struct{})
 	}
@@ -441,15 +512,21 @@ func (t *Tracker) State() (*State, int64) {
 	return t.st, t.ver
 }
 
-func (t *Tracker) Subscribe() chan int64 {
-	c := make(chan int64, 4)
+// pushMsg tells open pages what changed: "" the diary, "lol" or "chess" those pages.
+type pushMsg struct {
+	Kind string
+	V    int64
+}
+
+func (t *Tracker) Subscribe() chan pushMsg {
+	c := make(chan pushMsg, 8)
 	t.smu.Lock()
 	t.subs[c] = true
 	t.smu.Unlock()
 	return c
 }
 
-func (t *Tracker) Unsubscribe(c chan int64) {
+func (t *Tracker) Unsubscribe(c chan pushMsg) {
 	t.smu.Lock()
 	delete(t.subs, c)
 	t.smu.Unlock()
@@ -461,14 +538,18 @@ func (t *Tracker) publish(st *State) {
 	t.ver++
 	v := t.ver
 	t.mu.Unlock()
+	t.push("", v)
+}
+
+func (t *Tracker) push(kind string, v int64) {
 	t.smu.Lock()
+	defer t.smu.Unlock()
 	for c := range t.subs {
 		select {
-		case c <- v:
+		case c <- pushMsg{kind, v}:
 		default:
 		}
 	}
-	t.smu.Unlock()
 }
 
 func colorFor(id string, rank int) string {
@@ -611,9 +692,15 @@ func (t *Tracker) runningApps() (map[string]bool, []string) {
 	run := map[string]bool{}
 	acSeen := map[string]bool{}
 	var ac []string
+	league := false
+	var client []string
 	for _, p := range listProcesses() {
 		lp := strings.ToLower(p.Path)
 		base := filepath.Base(lp)
+		league = league || base == "league of legends.exe" // the match itself, not the client
+		if base == "leagueclient.exe" || base == "leagueclientux.exe" {
+			client = append(client, p.Path)
+		}
 		if name, ok := antiCheatExe[base]; ok && !acSeen[name] {
 			acSeen[name] = true
 			ac = append(ac, name)
@@ -635,6 +722,10 @@ func (t *Tracker) runningApps() (map[string]bool, []string) {
 		}
 	}
 	sort.Strings(ac)
+	t.noteLeague(league)
+	t.lol.mu.Lock()
+	t.lol.client = lcuDir(client)
+	t.lol.mu.Unlock()
 	return run, ac
 }
 
@@ -715,7 +806,8 @@ func (t *Tracker) tickProcesses() bool {
 		if acct == "" {
 			acct = mostRecentAccount(t.env)
 		}
-		ps := &procSess{start: now, lastSeen: now, account: acct, files: sigsOf(files)}
+		ps := &procSess{start: now, lastSeen: now, account: acct, files: sigsOf(files), midAt: now}
+		ps.midSig = ps.files
 		if gs := LoadGameStats(t.env, id, nil, nil); gs != nil {
 			ps.acctAch, ps.acctStats = gs.snapshot()
 		}
@@ -800,7 +892,10 @@ func (t *Tracker) tickProcesses() bool {
 			// which save is being written right now
 			var newest string
 			var nt int64
-			for f, sg := range sigsOf(t.saveFilesFor(id)) {
+			files := t.saveFilesFor(id)
+			cur := sigsOf(files)
+			t.savePoint(id, ps, files, cur, now)
+			for f, sg := range cur {
 				if old, ok := ps.files[f]; (!ok || old != sg) && sg.mtime > nt && !strings.HasSuffix(strings.ToLower(f), ".run") {
 					newest, nt = f, sg.mtime
 				}
@@ -1071,11 +1166,27 @@ func (t *Tracker) Rebuild() {
 		}
 		names[id] = a.Name
 	}
+	var shortcuts map[string]string
 	for id := range isGame {
+		if names[id] == "" {
+			names[id] = t.db.StoreNames[id]
+		}
+		if names[id] == "" && isShortcutID(id) {
+			if shortcuts == nil {
+				shortcuts = shortcutNames(env.Steam)
+			}
+			if n := shortcuts[id]; n != "" {
+				names[id] = n
+				t.db.Names[id] = n // kept when the shortcut is removed from Steam
+			}
+		}
 		if names[id] == "" {
 			names[id] = t.db.Names[id]
 			if names[id] == "" {
 				names[id] = "App " + id
+				if isShortcutID(id) {
+					names[id] = T("Game ngoài Steam")
+				}
 			}
 		}
 	}
@@ -1159,19 +1270,12 @@ func (t *Tracker) Rebuild() {
 	var events []DayEvent
 	for rank, o := range order {
 		id := o.id
-		gv := GameView{ID: id, Name: names[id], Genre: T(genreOf[id]), Color: colorFor(id, rank), Play: ComputePlay(byApp[id]), Manual: manualBy[id]}
+		gv := GameView{ID: id, Name: names[id], Genre: T(genreOf[id]), GenreKey: genreKey[genreOf[id]], Color: colorFor(id, rank), Play: ComputePlay(byApp[id]), Manual: manualBy[id]}
 		gv.Play.Live = gv.Play.Live || liveNow[id] // still running while you are AFK
 		gv.Tier = T("Tầng 1: giờ chơi")
 		if apps[id] != nil {
 			gv.Installed = true
 			gv.Stats = LoadGameStats(env, id, sessions, accounts)
-			if gv.Stats != nil && lang() != "en" {
-				for i := range gv.Stats.Achievements {
-					if l, ok := gv.Stats.Achievements[i].Loc[lang()]; ok {
-						gv.Stats.Achievements[i].Name, gv.Stats.Achievements[i].Desc = l[0], l[1]
-					}
-				}
-			}
 			if gv.Stats != nil && gv.Stats.Total > 0 {
 				gv.Tier = T("Tầng 1: giờ chơi + achievement")
 			}
@@ -1212,6 +1316,16 @@ func (t *Tracker) Rebuild() {
 			gv.BackupCount = len(gv.Backups)
 			if len(gv.Backups) > 12 {
 				gv.Backups = gv.Backups[:12]
+			}
+		}
+		if !gv.Installed {
+			gv.Stats = t.goneStats(id, sessions, accounts)
+		}
+		if gv.Stats != nil && lang() != "en" {
+			for i := range gv.Stats.Achievements {
+				if l, ok := gv.Stats.Achievements[i].Loc[lang()]; ok {
+					gv.Stats.Achievements[i].Name, gv.Stats.Achievements[i].Desc = l[0], l[1]
+				}
 			}
 		}
 		statMap := map[string]float64{}
@@ -1286,7 +1400,7 @@ func (t *Tracker) Rebuild() {
 					if a.Cat == "boss" {
 						kind = "boss"
 					}
-					src := map[string]string{"time": T("Từ achievement"), "snapshot": T("Từ achievement"), "counter": T("Từ bộ đếm Steam"), "manual": T("Tự đánh dấu")}[a.MineSrc]
+					src := map[string]string{"time": T("achievement"), "snapshot": T("achievement"), "counter": T("Từ bộ đếm Steam"), "manual": T("Tự đánh dấu")}[a.MineSrc]
 					events = append(events, DayEvent{App: id, At: a.MineAt, Kind: kind, Text: a.Name + ": " + a.Desc, Mine: true, Source: src, Ach: a.API})
 				}
 			}
@@ -1338,6 +1452,17 @@ func (t *Tracker) Rebuild() {
 		}
 	}
 	t.liveApps = liveNow
+	// a session cut off by a power loss or crash: keep the save as it is on disk now
+	for app, acct := range t.abrupt {
+		if !liveNow[app] {
+			fs, ok := saveFiles[app]
+			if !ok {
+				fs = t.saveFilesFor(app)
+			}
+			t.scheduleBackup(app, names[app], acct, "abrupt", fs, nil)
+		}
+		delete(t.abrupt, app)
+	}
 	// saves that existed before this feature (or before a game was first played here): one first backup
 	// for installed games last played on a shared account
 	t.tidyBackupDirs()
@@ -1388,10 +1513,10 @@ func (t *Tracker) Rebuild() {
 		}
 	}
 	st := &State{
-		Generated: now.Unix(), Version: Version, Games: games, Sessions: gameSessions, Events: events,
+		Generated: now.Unix(), Version: Version, Build: build(), Games: games, Sessions: gameSessions, Events: events,
 		Overall: BuildOverall(gameSessions, isGame, names), Live: live, Accounts: accounts, DataDir: env.DataDir,
 		SteamPath: env.Steam, Documents: env.Documents, Autostart: AutostartEnabled(), TrackingSince: t.db.TrackingSince,
-		LogSince: logSince, Config: t.db.Config, ManualKinds: localKinds(), ProcWatch: t.appDirs != nil,
+		LogSince: logSince, Config: scrubConfig(t.db.Config), HasLolKey: t.db.Config.LolKey != "", Finished: copyMap(t.db.Finished), Finishes: t.finishList(), FinishSkip: copyMap(t.db.FinishSkip), ManualKinds: localKinds(), ProcWatch: t.appDirs != nil,
 		AntiCheat: t.antiCheat, LastBackup: lastB, LiveSlots: liveSlots, Gaps: len(t.db.Gaps), Lang: lang(),
 		Telemetry: len(telemetryHooks),
 	}
@@ -1401,6 +1526,7 @@ func (t *Tracker) Rebuild() {
 		installed[id] = true
 	}
 	st.Restore = t.restoreList(installed, liveNow)
+	st.Mirror = t.mirrorInfo()
 	st.BackupRoot = t.backupRoot
 	st.ActiveAccount = activeSteamAccount()
 	if st.ActiveAccount == "" {
@@ -1552,6 +1678,8 @@ func (t *Tracker) Run(stop <-chan struct{}) {
 		return
 	}
 	go t.ensureShortcut() // desktop shortcut, made by Windows itself
+	go t.onlineLoop(stop)
+	go t.mirrorAll()
 	tick := time.NewTicker(4 * time.Second)
 	defer tick.Stop()
 	var appsCache []string
@@ -1670,12 +1798,27 @@ func (t *Tracker) SetConfig(c Config) error {
 	cur.SteamPath = c.SteamPath
 	cur.ExtraDocs = c.ExtraDocs
 	cur.Theme = c.Theme
+	if c.Icons == "colour" || c.Icons == "plain" || c.Icons == "menu" {
+		cur.Icons = c.Icons
+	}
 	cur.Telemetry = false // no tier-3 module ships with this build
 	cur.AfkEnabled = c.AfkEnabled
 	cur.AfkMinutes = c.AfkMinutes
 	cur.BackupKeep = c.BackupKeep
 	cur.BackupMaxMB = c.BackupMaxMB
 	cur.MainAccount = strings.TrimSpace(c.MainAccount)
+	cur.Offline = c.Offline
+	cur.MidOff, cur.MidMinutes, cur.MidDays = c.MidOff, c.MidMinutes, c.MidDays
+	cur.ShowSpoilers, cur.HideTabs = c.ShowSpoilers, c.HideTabs
+	mirror := strings.TrimSpace(c.MirrorDir)
+	if mirror != cur.MirrorDir {
+		if err := checkMirror(mirror, t.backupRoot); err != nil {
+			t.dbmu.Unlock()
+			return err
+		}
+		cur.MirrorDir = mirror
+	}
+	// the Riot ID, its key and the Chess.com name have their own endpoints
 	// phone access and its PIN change only through SetRemote
 	if c.Lang == "vi" || c.Lang == "en" || c.Lang == "de" {
 		cur.Lang = c.Lang
@@ -1685,6 +1828,7 @@ func (t *Tracker) SetConfig(c Config) error {
 	t.applyConfig()
 	t.save()
 	t.dbmu.Unlock()
+	go t.mirrorAll()
 	return nil
 }
 
@@ -1701,6 +1845,7 @@ func (t *Tracker) Export() ([]byte, error) {
 	defer t.dbmu.Unlock()
 	cfg := t.db.Config
 	cfg.RemotePIN = "" // the phone PIN is not part of a settings file
+	cfg = scrubConfig(cfg)
 	return json.MarshalIndent(exportFile{App: "GameLog", Version: Version, Config: cfg, Manual: t.db.Manual}, "", " ")
 }
 
@@ -1798,6 +1943,7 @@ func (t *Tracker) ExportFull() ([]byte, error) {
 	defer t.dbmu.Unlock()
 	db := t.db
 	db.Config.RemotePIN = ""
+	db.Config = scrubConfig(db.Config)
 	db.RemoteTokens = nil // logged-in phone sessions are not exported
 	return json.MarshalIndent(fullExport{App: "GameLog", Version: Version, Kind: "full", DB: db}, "", " ")
 }

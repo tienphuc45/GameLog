@@ -32,6 +32,7 @@ type BackupInfo struct {
 	Account string       `json:"account,omitempty"` // Steam account (id) that played before this backup
 	Files   []BackupFile `json:"files"`
 	Bytes   int64        `json:"bytes"`
+	disk    int64        // size of the zip
 }
 
 // readRetry reads a save file, retrying while the game still holds it open.
@@ -100,7 +101,8 @@ func (t *Tracker) makeBackupAcct(app, game, reason, acct string, files []string,
 	}
 	key := hashSaves(saves)
 	t.dbmu.Lock()
-	same := t.db.BackupMark[app] == key
+	// a session's last save point holds the same files, but it is deleted after some days: the backup at the end is not
+	same := t.db.BackupMark[app] == key && !(t.db.MidMark[app] && prefix != "mid_")
 	keep, maxBytes := t.db.Config.backupKeep(), t.db.Config.backupMaxBytes()
 	t.dbmu.Unlock()
 	if same && !force {
@@ -163,7 +165,12 @@ func (t *Tracker) makeBackupAcct(app, game, reason, acct string, files []string,
 	}
 	t.dbmu.Lock()
 	t.db.BackupMark[app] = key
+	if t.db.MidMark == nil {
+		t.db.MidMark = map[string]bool{}
+	}
+	t.db.MidMark[app] = prefix == "mid_"
 	t.dbmu.Unlock()
+	t.mirrorOne(zpath)
 	t.pruneBackups(app, keep)
 	t.pruneTotal(maxBytes)
 	return id, nil
@@ -180,8 +187,19 @@ func zipTime(p string) time.Time {
 func (t *Tracker) pruneBackups(app string, keep int) {
 	ms, _ := filepath.Glob(filepath.Join(t.backupDir(app), "*.zip"))
 	var auto, pre []string
+	pins, days := t.pinsOf(app), t.midDays()
+	var mid []string
 	for _, m := range ms {
-		if strings.HasPrefix(filepath.Base(m), "pre_restore_") {
+		if _, ok := pins[strings.TrimSuffix(filepath.Base(m), ".zip")]; ok {
+			continue
+		}
+		if strings.HasPrefix(filepath.Base(m), "mid_") {
+			if time.Since(zipTime(m)) > time.Duration(days)*24*time.Hour {
+				t.dropBackup(m)
+			} else {
+				mid = append(mid, m)
+			}
+		} else if strings.HasPrefix(filepath.Base(m), "pre_restore_") {
 			pre = append(pre, m)
 		} else {
 			auto = append(auto, m)
@@ -190,11 +208,11 @@ func (t *Tracker) pruneBackups(app string, keep int) {
 	for _, list := range []struct {
 		files []string
 		keep  int
-	}{{auto, keep}, {pre, 5}} {
+	}{{auto, keep}, {pre, 5}, {mid, midKeep}} {
 		fs := list.files
 		sort.Slice(fs, func(i, j int) bool { return zipTime(fs[i]).Before(zipTime(fs[j])) })
 		for len(fs) > list.keep {
-			_ = os.Remove(fs[0])
+			t.dropBackup(fs[0])
 			fs = fs[1:]
 		}
 	}
@@ -223,7 +241,13 @@ func (t *Tracker) pruneTotal(max int64) {
 			newest[app] = fi.ModTime()
 		}
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i].at.Before(all[j].at) })
+	isMid := func(p string) bool { return strings.HasPrefix(filepath.Base(p), "mid_") }
+	sort.Slice(all, func(i, j int) bool { // save points go first, then the oldest
+		if a, b := isMid(all[i].p), isMid(all[j].p); a != b {
+			return a
+		}
+		return all[i].at.Before(all[j].at)
+	})
 	for _, x := range all {
 		if total <= max {
 			break
@@ -231,7 +255,10 @@ func (t *Tracker) pruneTotal(max int64) {
 		if newest[filepath.Base(filepath.Dir(x.p))].Equal(x.at) {
 			continue
 		}
-		if os.Remove(x.p) == nil {
+		if t.pinned(x.p) {
+			continue
+		}
+		if t.dropBackup(x.p) {
 			total -= x.size
 		}
 	}
@@ -285,6 +312,9 @@ func (t *Tracker) listBackups(app string) []BackupInfo {
 				continue
 			}
 			bi = *b
+			if fi, err := os.Stat(m); err == nil {
+				bi.disk = fi.Size()
+			}
 			t.manMu.Lock()
 			t.manCache[m] = bi
 			t.manMu.Unlock()
@@ -401,6 +431,10 @@ func reasonText(r string) string {
 	switch {
 	case r == "auto" || r == "Tự động khi đóng game":
 		return T("Tự động khi đóng game")
+	case r == "mid":
+		return T("Tự lưu giữa phiên")
+	case r == "abrupt":
+		return T("Sau khi máy tắt đột ngột")
 	case r == "manual" || r == "Bạn bấm backup":
 		return T("Bạn bấm backup")
 	case r == "initial":

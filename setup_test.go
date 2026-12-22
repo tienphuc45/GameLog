@@ -173,17 +173,17 @@ func TestStopBeforeSetup(t *testing.T) {
 func TestOldDataSkipsSetup(t *testing.T) {
 	root := t.TempDir()
 	env := realEnv(root, filepath.Join(root, "x"))
-	put(t, filepath.Join(env.DataDir, "gamelog.json"), `{"schemaVersion":4,"config":{"mainAccount":"TaoKoPhaiWibu"}}`)
+	put(t, filepath.Join(env.DataDir, "gamelog.json"), `{"schemaVersion":4,"config":{"mainAccount":"PlayerOne"}}`)
 	tr := NewTracker(env)
-	if tr.setupCh != nil || !tr.db.SetupDone || tr.db.Config.MainAccount != "TaoKoPhaiWibu" {
+	if tr.setupCh != nil || !tr.db.SetupDone || tr.db.Config.MainAccount != "PlayerOne" {
 		t.Fatalf("data from 1.4: setup=%v done=%v main=%q", tr.setupCh != nil, tr.db.SetupDone, tr.db.Config.MainAccount)
 	}
 }
 
 func TestShareEdition(t *testing.T) {
-	defer func(e string) { edition = e }(edition)
-	edition = ""
-	if defaultPort() != 47811 || mainAccountDefault() != defaultMainAccount {
+	defer func(e, m string) { edition, presetMain = e, m }(edition, presetMain)
+	edition, presetMain = "", "PlayerOne"
+	if defaultPort() != 47811 || mainAccountDefault() != "PlayerOne" {
 		t.Fatal("personal build defaults")
 	}
 	edition = "share"

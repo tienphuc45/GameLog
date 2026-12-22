@@ -7,7 +7,7 @@ import (
 )
 
 // Two builds come from this code:
-//   - the personal one (build.bat): data in %LOCALAPPDATA%\GameLog, backups next to the exe, main account TaoKoPhaiWibu;
+//   - the personal one (build.bat): data in %LOCALAPPDATA%\GameLog, backups next to the exe;
 //   - the one to give away (build.bat share, or -ldflags "-X main.edition=share"): everything in a GameLog-data
 //     folder next to the exe, no account built in, and a first-run screen that asks for the Steam folder.
 //
@@ -15,6 +15,9 @@ import (
 // and single-instance mutex.
 
 var edition = "" // set to "share" at build time
+
+// accounts a private build can come with, set with -ldflags "-X main.presetMain=SteamName -X 'main.presetLol=Name#TAG' -X main.presetChess=name"
+var presetMain, presetLol, presetLolRegion, presetChess = "", "", "euw1", ""
 
 func shareEdition() bool { return edition == "share" }
 
@@ -34,7 +37,7 @@ func mainAccountDefault() string {
 	if shareEdition() {
 		return ""
 	}
-	return defaultMainAccount
+	return presetMain
 }
 
 // portableDataDir is GameLog-data next to the exe, or a folder in %LOCALAPPDATA% when that place is read-only.

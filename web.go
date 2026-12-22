@@ -2,20 +2,50 @@ package main
 
 import (
 	"compress/gzip"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
 
-//go:embed web/index.html
-var indexHTML []byte
+//go:embed web/index.html web/*.css web/*.js web/sharp.bin web/fonts web/pics
+var webFS embed.FS
+
+// buildPage puts the style sheets and scripts into the one page: a single request, one shared script scope.
+func buildPage() string {
+	read := func(n string) string {
+		b, err := webFS.ReadFile("web/" + n)
+		if err != nil {
+			panic(err) // a file missing from the build
+		}
+		return string(b)
+	}
+	join := func(names ...string) string {
+		var sb strings.Builder
+		for _, n := range names {
+			sb.WriteString(read(n))
+			sb.WriteByte('\n')
+		}
+		return sb.String()
+	}
+	page := read("index.html")
+	for mark, part := range map[string]string{
+		"/*@fonts*/": read("fonts.css"),
+		"/*@css*/":   join("app.css", "stats.css", "themes.css"),
+		"/*@js*/":    join("strings.js", "themes.js", "walls.js", "sharp.js", "icons.js", "frames.js", "motion.js", "ui.js", "ach.js", "year.js", "stats.js", "profile.js", "lol.js", "chess.js"),
+	} {
+		page = strings.Replace(page, mark, part, 1)
+	}
+	return strings.Replace(page, "<title>GameLog</title>", "<title>"+windowTitle()+"</title>", 1)
+}
 
 func writeJSON(w http.ResponseWriter, r *http.Request, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -32,10 +62,7 @@ func writeJSON(w http.ResponseWriter, r *http.Request, v any) {
 
 func (t *Tracker) Handler(quit func()) http.Handler {
 	mux := http.NewServeMux()
-	page := indexHTML
-	if title := windowTitle(); title != "GameLog" {
-		page = []byte(strings.Replace(string(indexHTML), "<title>GameLog</title>", "<title>"+title+"</title>", 1))
-	}
+	page := []byte(buildPage())
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
@@ -43,6 +70,7 @@ func (t *Tracker) Handler(quit func()) http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-GameLog", "app") // tells the service worker this is the journal, not the PIN page
 		w.Write(page)
 	})
 	icoBytes, pngBytes := makeIcon(), iconPNG(256)
@@ -63,6 +91,23 @@ func (t *Tracker) Handler(quit func()) http.Handler {
 		w.Header().Set("Content-Type", "image/png")
 		w.Write(icon512)
 	})
+	fonts, _ := fs.Sub(webFS, "web/fonts")
+	mux.Handle("/fonts/", http.StripPrefix("/fonts/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=31536000, immutable")
+		if strings.HasSuffix(r.URL.Path, ".woff2") {
+			w.Header().Set("Content-Type", "font/woff2")
+		}
+		http.FileServerFS(fonts).ServeHTTP(w, r)
+	})))
+	pics, _ := fs.Sub(webFS, "web/pics") // GameLog's own renders: the festive scenes and the profile frames
+	mux.Handle("/pics/", http.StripPrefix("/pics/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=604800")
+		http.FileServerFS(pics).ServeHTTP(w, r)
+	})))
+	mux.HandleFunc("/sharp.bin", func(w http.ResponseWriter, r *http.Request) { // the numbers of web/sharp.js's network
+		w.Header().Set("Cache-Control", "max-age=604800")
+		http.ServeFileFS(w, r, webFS, "web/sharp.bin")
+	})
 	mux.HandleFunc("/sw.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
@@ -82,6 +127,67 @@ func (t *Tracker) Handler(quit func()) http.Handler {
 		}
 		writeJSON(w, r, st)
 	})
+	mux.HandleFunc("/api/art", t.artHandler)
+	mux.HandleFunc("/api/walls", t.wallsHandler)
+	mux.HandleFunc("/api/ach", t.achHandler)
+	mux.HandleFunc("/api/ach/img", t.achImage)
+	mux.HandleFunc("/api/lol", func(w http.ResponseWriter, r *http.Request) {
+		if t.isDemo(r) {
+			writeJSON(w, r, demoLol())
+			return
+		}
+		t.lol.mu.Lock()
+		t.lol.seen = time.Now()
+		t.lol.mu.Unlock()
+		a := t.lolAnswer()
+		if r.URL.Query().Get("status") == "1" {
+			writeJSON(w, r, map[string]any{"status": a.Status, "n": len(a.Matches), "client": a.Client, "phase": a.Phase, "live": a.Live})
+			return
+		}
+		writeJSON(w, r, t.withAugs(a))
+	})
+	mux.HandleFunc("/api/lol/img", t.lolImage)
+	mux.HandleFunc("/api/chess", func(w http.ResponseWriter, r *http.Request) {
+		if t.isDemo(r) {
+			writeJSON(w, r, chessAnswer{Games: []ChessGame{}, Ratings: []chessRating{}})
+			return
+		}
+		t.chess.mu.Lock()
+		t.chess.seen = time.Now()
+		t.chess.mu.Unlock()
+		a := t.chessAnswer()
+		if r.URL.Query().Get("status") == "1" {
+			done := 0
+			for i := range a.Games {
+				if a.Games[i].A != nil {
+					done++
+				}
+			}
+			writeJSON(w, r, map[string]any{"status": a.Status, "n": len(a.Games), "done": done})
+			return
+		}
+		writeJSON(w, r, a)
+	})
+	mux.HandleFunc("/api/chess/game", t.chessGame)
+	mux.HandleFunc("/api/chess/puzzles", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, r, t.chessPuzzles(300)) })
+	mux.HandleFunc("/api/chess/moves", func(w http.ResponseWriter, r *http.Request) { // ?cls=brilliant&side=me|opp
+		for c, n := range clsName {
+			if n == r.URL.Query().Get("cls") {
+				writeJSON(w, r, t.chessMoves(byte(c), r.URL.Query().Get("side") != "opp"))
+				return
+			}
+		}
+		http.Error(w, "bad request", 400)
+	})
+	mux.HandleFunc("/api/chess/avatar", t.chessAvatar)
+	mux.HandleFunc("/api/chess/opening", t.chessOpening)
+	mux.HandleFunc("/api/steam/me", t.faceHandler)
+	mux.HandleFunc("/api/steam/img", t.faceImage)
+	mux.HandleFunc("/api/finish-time", func(w http.ResponseWriter, r *http.Request) {
+		at, from := t.finishTime(r.URL.Query().Get("app"))
+		writeJSON(w, r, map[string]any{"at": at, "from": from})
+	})
+	mux.HandleFunc("/api/widget", t.widgetHandler) // today's play time for the iPhone Home Screen widget
 	mux.HandleFunc("/api/log", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -106,8 +212,11 @@ func (t *Tracker) Handler(quit func()) http.Handler {
 			select {
 			case <-r.Context().Done():
 				return
-			case v := <-c:
-				fmt.Fprintf(w, "data: %d\n\n", v)
+			case m := <-c:
+				if m.Kind != "" {
+					fmt.Fprintf(w, "event: %s\n", m.Kind)
+				}
+				fmt.Fprintf(w, "data: %d\n\n", m.V)
 				fl.Flush()
 			case <-ping.C:
 				fmt.Fprint(w, ": ping\n\n")
@@ -173,6 +282,9 @@ func (t *Tracker) Handler(quit func()) http.Handler {
 		})
 	}
 	rebuild := func() { go t.Rebuild() }
+	post("/api/walls/add", t.wallAdd)
+	post("/api/walls/remove", t.wallRemove)
+	post("/api/walls/sharp", t.wallSharp)
 	post("/api/autostart", func(r *http.Request) (string, error) {
 		err := SetAutostart(r.URL.Query().Get("on") == "1")
 		rebuild()
@@ -284,6 +396,62 @@ func (t *Tracker) Handler(quit func()) http.Handler {
 		}
 		return T("Đã bỏ đánh dấu"), nil
 	})
+	post("/api/finished", func(r *http.Request) (string, error) {
+		q := r.URL.Query()
+		if q.Get("app") == "" {
+			return "", errors.New(T("app không hợp lệ"))
+		}
+		num := func(k string) int64 { v, _ := strconv.ParseInt(q.Get(k), 10, 64); return v }
+		switch {
+		case q.Get("again") == "1":
+			t.FinishAgain(q.Get("app"), num("at"))
+		case num("from") > 0:
+			t.EditFinish(q.Get("app"), num("from"), num("at"))
+		default:
+			t.SetFinished(q.Get("app"), q.Get("on") == "1", q.Get("skip") == "1", num("at"))
+		}
+		t.Rebuild()
+		return "", nil
+	})
+	post("/api/pin", func(r *http.Request) (string, error) {
+		q := r.URL.Query()
+		on := q.Get("on") == "1"
+		if err := t.Pin(q.Get("app"), q.Get("id"), q.Get("label"), on); err != nil {
+			return "", err
+		}
+		t.Rebuild()
+		if on {
+			return T("Đã ghim, bản này sẽ không bị xóa"), nil
+		}
+		return T("Đã bỏ ghim"), nil
+	})
+	post("/api/lol/account", func(r *http.Request) (string, error) {
+		var x struct{ ID, Region, Key string }
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<12)).Decode(&x); err != nil {
+			return "", err
+		}
+		if err := t.SetLol(strings.TrimSpace(x.ID), x.Region, x.Key); err != nil {
+			return "", err
+		}
+		rebuild()
+		return T("Đã lưu"), nil
+	})
+	post("/api/lol/sync", func(r *http.Request) (string, error) { kick(t.lol.kick); return "", nil })
+	post("/api/chess/account", func(r *http.Request) (string, error) {
+		if err := t.SetChess(r.URL.Query().Get("user")); err != nil {
+			return "", err
+		}
+		rebuild()
+		return T("Đã lưu"), nil
+	})
+	post("/api/chess/sync", func(r *http.Request) (string, error) { kick(t.chess.kick); return "", nil })
+	post("/api/chess/engine", func(r *http.Request) (string, error) { return "", t.GetEngine() })
+	post("/api/chess/analysis", func(r *http.Request) (string, error) {
+		return "", t.SetChessAnalysis(r.URL.Query().Get("on") == "1")
+	})
+	post("/api/pick-mirror", func(r *http.Request) (string, error) {
+		return pickFolder(T("Chọn nơi lưu bản sao thứ hai"), r.URL.Query().Get("start"))
+	})
 	post("/api/backup-now", func(r *http.Request) (string, error) {
 		id, err := t.BackupNow(r.URL.Query().Get("app"))
 		if err != nil {
@@ -358,4 +526,10 @@ func tailLog(path string, n int) string {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (t *Tracker) isDemo(r *http.Request) bool { return t.demo || r.URL.Query().Get("demo") == "1" }
+
+func demoLol() lolAnswer {
+	return lolAnswer{Ranks: []LolRank{}, Matches: []LolMatch{}, Champs: map[string]string{}}
 }

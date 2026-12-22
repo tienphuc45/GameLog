@@ -154,7 +154,7 @@ func (t *Tracker) setupStateLocked() *State {
 		info.Detected = c.Path
 	}
 	return &State{
-		Generated: time.Now().Unix(), Version: Version, Games: []GameView{}, Sessions: []Session{}, Events: []DayEvent{},
+		Generated: time.Now().Unix(), Version: Version, Build: build(), Games: []GameView{}, Sessions: []Session{}, Events: []DayEvent{},
 		Live: []LiveInfo{}, Accounts: map[string]Account{}, DataDir: t.env.DataDir, SteamPath: t.env.Steam,
 		Documents: t.env.Documents, Config: t.db.Config, Lang: lang(), ManualKinds: []NameVal2{}, AntiCheat: []string{},
 		Restore: []RestoreGame{}, BackupRoot: t.backupRoot, TrackingSince: t.db.TrackingSince,
@@ -167,6 +167,20 @@ type SetupAnswer struct {
 	MainAccount string `json:"mainAccount"`
 	Autostart   bool   `json:"autostart"`
 	Lang        string `json:"lang"`
+	// optional: accounts of the person setting this copy up, and whether GameLog may use the internet
+	Lol       string `json:"lol"` // Riot ID or a profile link
+	LolRegion string `json:"lolRegion"`
+	Chess     string `json:"chess"` // Chess.com name or profile link
+	Online    bool   `json:"online"`
+}
+
+// skipSetup: the personal build opens straight to the dashboard. The first-run screen is for the copy given
+// to friends; here it only comes up when Steam is not found by itself.
+func (t *Tracker) skipSetup() {
+	if t.db.SetupDone || shareEdition() || !checkSteamDir(t.env.Steam).OK {
+		return
+	}
+	t.db.SetupDone, t.newInstall = true, true
 }
 
 // CompleteSetup saves the first-run answers and lets the tracker start.
@@ -174,6 +188,14 @@ func (t *Tracker) CompleteSetup(a SetupAnswer) error {
 	c := checkSteamDir(a.SteamPath)
 	if !c.OK {
 		return errors.New(c.Error)
+	}
+	lolID, lolRegion, err := parseRiotID(a.Lol, a.LolRegion)
+	if err != nil {
+		return err
+	}
+	chess, err := parseChessUser(a.Chess)
+	if err != nil {
+		return err
 	}
 	t.dbmu.Lock()
 	if t.db.SetupDone {
@@ -187,6 +209,15 @@ func (t *Tracker) CompleteSetup(a SetupAnswer) error {
 		cfg.Lang = a.Lang
 	}
 	setLang(cfg.Lang)
+	if lolID != "" {
+		cfg.LolID, cfg.LolRegion = lolID, lolRegion
+	}
+	if chess != "" {
+		cfg.ChessUser = chess
+	}
+	if shareEdition() {
+		cfg.Offline = !a.Online
+	}
 	t.db.SetupDone = true
 	t.db.TrackingSince = time.Now().Unix()
 	t.applyConfig()

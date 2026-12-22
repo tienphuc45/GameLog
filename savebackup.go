@@ -16,8 +16,6 @@ import (
 // closes, its saves are zipped into <GameLog folder>\SaveBackups\<Game name> (<appid>)\. After an
 // uninstall/reinstall, the "Khôi phục game" tab puts them back, optionally into another account's folder.
 
-const defaultMainAccount = "TaoKoPhaiWibu"
-
 // backupRootFor picks where backups live: next to GameLog.exe (Documents\GameLog\SaveBackups) when that
 // folder is writable, otherwise in the data folder. The shared build keeps them inside GameLog-data.
 func backupRootFor(env *Env) string {
@@ -320,6 +318,9 @@ type BackupBrief struct {
 	Paths      []string `json:"paths"`
 	Remappable bool     `json:"remappable"` // the saves sit in an account folder, so they can go to another account
 	PreRestore bool     `json:"preRestore,omitempty"`
+	Mid        bool     `json:"mid,omitempty"` // a save point taken while playing
+	Pinned     bool     `json:"pinned,omitempty"`
+	Label      string   `json:"label,omitempty"`
 	Missing    int      `json:"missing"` // files of this backup that are not on disk right now
 }
 
@@ -330,12 +331,13 @@ type RestoreGame struct {
 	Running   bool          `json:"running"`
 	Count     int           `json:"count"`
 	Bytes     int64         `json:"bytes"`
+	Disk      int64         `json:"disk"` // size of its zips, the figure the page shows
 	Backups   []BackupBrief `json:"backups"`
 }
 
 func briefOf(b BackupInfo) BackupBrief {
 	br := BackupBrief{ID: b.ID, Created: b.Created, Reason: b.Reason, Slots: b.Slots, Account: b.Account, NFiles: len(b.Files), Bytes: b.Bytes,
-		PreRestore: strings.HasPrefix(b.ID, "pre_restore_")}
+		PreRestore: strings.HasPrefix(b.ID, "pre_restore_"), Mid: strings.HasPrefix(b.ID, "mid_")}
 	for i, f := range b.Files {
 		if i < 6 {
 			br.Paths = append(br.Paths, f.Path)
@@ -368,8 +370,11 @@ func (t *Tracker) restoreList(installed map[string]bool, live map[string]bool) [
 		}
 		for i, b := range bs {
 			rg.Bytes += b.Bytes
-			if i < 30 {
-				rg.Backups = append(rg.Backups, briefOf(b))
+			rg.Disk += b.disk
+			if i < 90 {
+				br := briefOf(b)
+				br.Label, br.Pinned = t.db.Pins[app][b.ID]
+				rg.Backups = append(rg.Backups, br)
 			}
 		}
 		out = append(out, rg)

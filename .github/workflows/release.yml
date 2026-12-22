@@ -19,7 +19,9 @@ jobs:
       - name: Test
         run: go test ./...
       - name: Build (shared edition)
-        run: go build -trimpath -ldflags "-H windowsgui -s -w -X main.edition=share" -o GameLog.exe .
+        run: |
+          $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddHHmmss")
+          go build -trimpath -ldflags "-H windowsgui -s -w -X main.edition=share -X main.buildMarker=GAMELOG_BUILD=$stamp;" -o GameLog.exe .
       - uses: actions/upload-artifact@v4
         with:
           name: GameLog

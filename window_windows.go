@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -60,6 +61,19 @@ func showWindow(url, dataDir string) {
 		}
 	}
 	openURL(url) // no Chromium browser: a normal browser tab
+}
+
+// closeWindow closes the window an older GameLog opened: it still shows the page of that build.
+func closeWindow() {
+	h := appWindow()
+	if h == 0 {
+		return
+	}
+	pPostMessageW.Call(h, 0x0010, 0, 0) // WM_CLOSE
+	for i := 0; i < 24 && appWindow() == h; i++ {
+		time.Sleep(125 * time.Millisecond)
+	}
+	time.Sleep(400 * time.Millisecond) // let the browser leave, or it would take the new window into the old process
 }
 
 // createDesktopShortcut puts GameLog.lnk on the desktop through Windows' own shortcut maker (WScript.Shell).

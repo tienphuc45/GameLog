@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 )
 
+func engineCmd(name string) *exec.Cmd { return exec.Command(name) }
+
 func defaultDataDir() string {
 	h, _ := os.UserHomeDir()
 	return filepath.Join(h, ".gamelog")

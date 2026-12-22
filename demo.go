@@ -85,7 +85,7 @@ func DemoState(dataDir string) *State {
 				if a[2] == "boss" {
 					kind = "boss"
 				}
-				events = append(events, DayEvent{App: g.id, At: ac.MineAt, Kind: kind, Text: a[0] + ": " + a[1], Mine: true, Source: T("Từ achievement")})
+				events = append(events, DayEvent{App: g.id, At: ac.MineAt, Kind: kind, Text: a[0] + ": " + a[1], Mine: true, Source: T("achievement")})
 			}
 			gs.Achievements = append(gs.Achievements, ac)
 		}
@@ -105,7 +105,7 @@ func DemoState(dataDir string) *State {
 			add("boss_defeated", "Wind Oni", 1)
 			add("difficulty", T("Khó"), 1)
 		}
-		gv := GameView{ID: g.id, Name: g.name, Genre: g.genre, Color: colorFor(g.id, rank), Installed: true, Play: ComputePlay(ss), Stats: gs,
+		gv := GameView{ID: g.id, Name: g.name, Genre: g.genre, GenreKey: demoGenreKey(g.genre), Color: colorFor(g.id, rank), Installed: true, Play: ComputePlay(ss), Stats: gs,
 			Manual: manual, Tier: T("Dữ liệu mẫu"), Formats: T("mẫu"), Slots: slotViews(ss)}
 		gv.Action = BuildActionStats(g.id, nil, gs, manual)
 		gv.Persona = BuildPersona(PersonaInput{App: g.id, Play: gv.Play, GS: gs, Action: gv.Action, Manual: manual})

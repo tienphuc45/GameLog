@@ -423,6 +423,9 @@ var genreOf = map[string]string{
 	"2483190": "Đua xe", "3097560": "Party",
 }
 
+var genreKey = map[string]string{"Soulslike": "souls", "Hack & slash": "hack", "Roguelike": "rogue", "Nhập vai": "rpg", "Thế giới mở": "open",
+	"Cốt truyện": "story", "Hành động": "action", "Đua xe": "race", "Party": "party", "Khác": "other"}
+
 type Overall struct {
 	Title    string      `json:"title"`
 	Traits   []Trait     `json:"traits"`
@@ -437,6 +440,7 @@ type Overall struct {
 type NameVal struct {
 	Name  string    `json:"name"`
 	Value float64   `json:"value"`
+	Key   string    `json:"key,omitempty"`   // genres only: for the icon
 	Games []NameVal `json:"games,omitempty"` // genres only: app ID and hours, most played first
 }
 
@@ -523,11 +527,20 @@ func fmtDur(m float64) string {
 	return fmt.Sprintf("%dh%02d", int(m)/60, int(m)%60)
 }
 
+func demoGenreKey(name string) string {
+	for k, v := range genreKey {
+		if T(k) == name {
+			return v
+		}
+	}
+	return "other"
+}
+
 // overall genre names in the current language
 func localGenres(gs []NameVal) []NameVal {
 	out := make([]NameVal, len(gs))
 	for i, g := range gs {
-		out[i] = NameVal{Name: T(g.Name), Value: g.Value, Games: g.Games}
+		out[i] = NameVal{Name: T(g.Name), Value: g.Value, Key: genreKey[g.Name], Games: g.Games}
 	}
 	return out
 }

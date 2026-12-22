@@ -3,7 +3,7 @@
 # 🎮 GameLog
 
 **A quiet gaming journal for Steam on Windows.**
-GameLog runs in the system tray, records when and how long you play, reads your achievements and Steam stats, and backs up your save files every time you close a game. It is one portable `.exe`: nothing to install, and nothing is sent to the internet.
+GameLog runs in the system tray, records when and how long you play, reads your achievements and Steam stats, and backs up your save files every time you close a game. It is one portable `.exe`: nothing to install, no account, and your data stays on your PC.
 
 [![Download](https://img.shields.io/github/v/release/tienphuc45/GameLog?label=download&style=for-the-badge)](https://github.com/tienphuc45/GameLog/releases/latest)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=for-the-badge&logo=windows)
@@ -12,7 +12,7 @@ GameLog runs in the system tray, records when and how long you play, reads your 
 
 English · Tiếng Việt · Deutsch (switch any time in the app)
 
-![Calendar](docs/screenshots/calendar.png)
+![Calendar](docs/screenshots/calendar.jpg)
 
 </div>
 
@@ -49,8 +49,11 @@ English · Tiếng Việt · Deutsch (switch any time in the app)
 
 **Dashboard**
 - Opens in its own app window (Edge app mode, built into Windows 10/11): no address bar, its own taskbar icon. Closing the window keeps GameLog running in the tray.
-- **Calendar**: month view with a coloured bar per game per day; click a day to see each session (start–end) and the total.
-- **By game**: hours on this PC, hours this month, streaks, last played, your achievements, Steam stats and what could be read from the save file. Only blocks that have real data are shown.
+- **Calendar**: month view with the covers of the games you played; click a day to see each session in one of three styles. Column chart by day, week or month.
+- **Game**: a shelf with what you play now and what you finished (more than once, if you like, each with its own date), and the list of every game. Each game's page has its play log, streaks, achievements, Steam stats and what could be read from the save file. Only blocks that have real data are shown.
+- **The year**: totals, every day as a heat map, top games, records and a log. A new page starts by itself every 1 January.
+- **League of Legends** and **chess** (Chess.com), if you want them: see [below](#league-of-legends-and-chess).
+- **Themes**: dark and light (behind them the game you played last, with its logo), Christmas, Tết, five game themes that follow the game's own menus and lettering, or a theme made from any of your games. Every theme has several background pictures that change every ten minutes or on a button, some of them moving; add your own pictures and videos in the Theme window. They fit every window shape, 21:9 included.
 - **Player profile**: a play-style profile on five axes (*Veteran / high skill*, *Risk addict*, *Safe tactician*, *100% hunter*, *Never give up*), scored **only from real numbers**. Hours by time of day and weekday, genres (hover to see the games behind each), per-game titles with filters and sorting.
 - **Restore games**: every game with a save backup, even uninstalled ones, restorable in one click.
 - **Settings** (gear icon, top right): Steam folder, main account, backup limits, AFK, language, theme, phone access, logs, export / import.
@@ -62,7 +65,7 @@ English · Tiếng Việt · Deutsch (switch any time in the app)
 - GameLog never invents numbers. If something can't be read, it says so.
 
 **Portable and self-contained**
-- One ~8 MB `.exe`. No installer, no runtime, no admin rights.
+- One ~17 MB `.exe`. No installer, no runtime, no admin rights.
 - All data sits in a `GameLog-data` folder next to the exe. Copy both to move to another PC.
 - Only one copy runs at a time. Starting a newer version replaces the older one cleanly.
 
@@ -72,17 +75,21 @@ English · Tiếng Việt · Deutsch (switch any time in the app)
 
 > Taken with `GameLog.exe --demo` (made-up sample data).
 
-| First-run setup | By game |
+| First-run setup | Game |
 |---|---|
-| ![Setup](docs/screenshots/setup.png) | ![By game](docs/screenshots/games.png) |
+| ![Setup](docs/screenshots/setup.jpg) | ![Game](docs/screenshots/games.jpg) |
 
-| Player profile | Restore games |
+| Player profile | The year |
 |---|---|
-| ![Player profile](docs/screenshots/profile.png) | ![Restore games](docs/screenshots/restore.png) |
+| ![Player profile](docs/screenshots/profile.jpg) | ![The year](docs/screenshots/year.jpg) |
+
+| Christmas theme | Tết theme |
+|---|---|
+| ![Christmas theme](docs/screenshots/theme-christmas.jpg) | ![Tết theme](docs/screenshots/theme-tet.jpg) |
 
 | Settings | On a phone |
 |---|---|
-| ![Settings](docs/screenshots/settings.png) | <img src="docs/screenshots/phone.png" width="260" alt="Phone view"> |
+| ![Settings](docs/screenshots/settings.jpg) | <img src="docs/screenshots/phone.jpg" width="260" alt="Phone view"> |
 
 ---
 
@@ -112,6 +119,7 @@ The first time GameLog opens, it shows a short setup screen:
    *Not sure where Steam is?* Right-click your Steam shortcut → **Open file location**. Copy the path from the address bar and paste it.
 2. **Your main account**: games played on this account already have Steam Cloud, so GameLog does not back them up. Games played on another account (borrowed or shared) are backed up every time you close them. Pick **"None: back up every account"** to back up everything.
 3. **Start with Windows**: recommended, so no play time is missed.
+4. **League and chess** (optional): your own Riot ID and Chess.com name, or a link to your profile (`op.gg/…`, `chess.com/member/…`). Both need the internet, so a box here allows it; it stays off when you leave this step empty. You can add or change the accounts later in the two tabs.
 
 Press **Start**. After that, GameLog opens straight to the dashboard. You can change everything later in Settings.
 
@@ -140,9 +148,22 @@ Open the dashboard in Microsoft Edge, then **⋯ → Apps → Install this site 
 
 ---
 
+## League of Legends and chess
+
+Both tabs can be hidden in Settings. They need the internet (Settings → Internet; off by default in the shared edition).
+
+**League of Legends** reads your matches from Riot's official API. Riot requires a free key: sign in at [developer.riotgames.com](https://developer.riotgames.com), copy the *Development API Key* and paste it in the League tab together with your Riot ID and server. That key lasts 24 hours, enough to load your whole history; for automatic updates register a *Personal API Key* there. The key stays in `gamelog.json`: it is never shown again, exported or sent to a phone. GameLog isn't endorsed by Riot Games.
+
+*ARAM: Mayhem* is not part of Riot's API. While the League client is open on the PC, GameLog reads those matches from the client's own match history: read only, on `127.0.0.1`, and only when the signed-in Riot ID is yours. The same way it shows your rank and a finished match seconds after the client has them, and a running match with both teams (from Riot's Live Client Data API). Without the client, new matches appear about half a minute after Riot has filed them, while the tab is open.
+
+**Chess** reads the public data of a Chess.com member; a name is enough. *Download Stockfish* fetches the engine (GPL, a separate program) from its [official releases](https://github.com/official-stockfish/Stockfish/releases) and analyses your games in the background. The move ratings are GameLog's own and close to, not the same as, Chess.com's. While the tab is open GameLog looks for new games every minute; when they appear depends on Chess.com. Click an opening to watch it on a board (lines from the public-domain [lichess chess-openings](https://github.com/lichess-org/chess-openings) list).
+
+---
+
 ## Save backups and the Restore games tab
 
 - When you **close a game**, GameLog zips its save files into `GameLog-data\SaveBackups\<Game name> (<AppID>)\`.
+- **While you play**, a save point is taken whenever the save changed (at most every 10 minutes, deleted after 7 days). Pin the ones you want to keep. If the PC goes off in the middle of a session, the save is backed up at the next start.
 - It only takes the saves of the account that played (plus shared saves), never another account's.
 - Games on your **main account** are skipped because Steam Cloud already keeps them. With no main account set, every game is backed up.
 - A game that already has saves but no backup gets a **first backup** automatically.
@@ -151,7 +172,7 @@ Open the dashboard in Microsoft Edge, then **⋯ → Apps → Install this site 
 - If Steam is signed in to a different account than the backup's, you can restore into the signed-in account's folder.
 - Before restoring, GameLog saves your current files as a `pre_restore` backup. It refuses to restore while the game is running.
 
-> ⚠️ Backups protect against broken or overwritten saves, not against a dead disk. Copy the `GameLog-data` folder to another drive or cloud storage now and then.
+> ⚠️ Backups protect against broken or overwritten saves, not against a dead disk. Choose a folder on another drive under Settings → **Second copy** and every backup is copied there too.
 
 ---
 
@@ -169,7 +190,27 @@ What the phone can and can't do:
 - It **cannot** restore saves, change settings, quit the app or download the full export.
 - 5 wrong PINs from one address lock that address out for 5 minutes. **Change PIN** signs out every phone.
 - GameLog only listens on your PC's own network addresses, and only while phone access is on. Turning it off blocks remote access immediately. The PIN is never sent to the phone or put in exports.
-- Language on the phone is saved per device.
+- Language and theme on the phone are saved per device.
+- **While the PC is off** the phone shows its last copy, if you opened GameLog through its `https://….ts.net` address (Tailscale Serve, below) and added that page to the Home Screen. A plain `http://` address can't do this: browsers only allow it over HTTPS.
+
+### Home Screen widget (iPhone, via Tailscale)
+
+`GET /api/widget` answers today's play time in a few hundred bytes: the total, each session (game, colour, start, end, live or AFK) the totals of the last 7 days, this month day by day and the figures to compare with. A ready-made widget for [Scriptable](https://scriptable.app) is in [`docs/GameLog-Widget.js`](docs/GameLog-Widget.js): put your address in its first line. It reads GameLog over HTTPS with **Tailscale Serve**:
+
+1. Phone access is on (above), and the iPhone is on your tailnet.
+2. In the Tailscale admin console → **DNS**, turn on **MagicDNS** and **HTTPS Certificates** (once).
+3. On the PC, in a terminal: `tailscale serve --bg 47821` (the port in the address under Phone access; the personal build uses 47811). It stays on after a restart; `tailscale serve --https=443 off` stops it.
+4. The widget reads `https://<pc-name>.<tailnet>.ts.net/api/widget`.
+
+The small size (2×2) and the extra large size (4×6, new in iOS 27, needs Scriptable 1.8; also the wide one on the iPad) come in three versions. Type the number into the widget's **Parameter** (long-press → *Edit Widget*), with a theme after it if you like (`2 ff7`):
+
+| Parameter | Small | Extra large |
+|---|---|---|
+| `1` (or empty) | today's time on the game's picture | the picture, today's sessions, 7-day chart |
+| `2` | a 24-hour ring with each session where it was played | the same ring with the games below, and three progress rings: today against a usual day, 7 days against the 7 before, this month against the last |
+| `3` | 7-day chart with the average | the month as a calendar of covers, and its most played games |
+
+Over the tailnet (a Tailscale address, or Tailscale Serve) this one summary and the cover pictures need no PIN; on home Wi-Fi it does. Everything else that comes through Tailscale Serve still needs the PIN, and **Tailscale Funnel** (the open internet) is refused.
 
 ---
 
@@ -183,6 +224,8 @@ Everything is in the **`GameLog-data`** folder next to `GameLog.exe`:
 | `SaveBackups\` | Save backups (`.zip`), one folder per game |
 | `gamelog.log` | Log, rotated at 5 MB × 3 files (also viewable in Settings) |
 | `port.txt` | The port in use (default 47821) |
+| `art\` | Cover pictures. Your own go in `art\<AppID>\custom_cover.jpg` (or `custom_hero`, `custom_logo`) |
+| `lol\`, `chess\` | Matches, games, analyses, Stockfish |
 | `window\` | The app window's browser profile |
 
 If the exe's folder is read-only, GameLog uses `%LOCALAPPDATA%\GameLog-share` instead.
@@ -201,8 +244,9 @@ Download the new `GameLog.exe` and put it in the **same folder**, replacing the 
 
 ## Privacy
 
-- GameLog makes **no internet connections**. It reads files that Steam already keeps on your disk (`steamapps`, `appcache/stats`, `logs`, `loginusers.vdf` …) and your save folders.
+- GameLog reads files that Steam already keeps on your disk (`steamapps`, `appcache/stats`, `logs`, `loginusers.vdf` …) and your save folders.
 - The dashboard listens only on `127.0.0.1`, unless you turn on phone access.
+- **Internet:** the shared edition makes no connection until you turn on Settings → Internet. Then it only *reads* from these places: Steam's image and store servers (covers, names and achievement lists of your games), steamcommunity.com (name, picture and background of your public profile), Riot (your matches, champion pictures), CommunityDragon (League icons), Chess.com (public games and your picture there), the makers' own picture pages for the five game themes (PlayStation, Rockstar, Square Enix's picture album) and GitHub (Stockfish, when you press the button). Requests name an app id, your Steam account number, your Riot ID or a Chess.com name, nothing else. The list is in `net.go`; everything else is refused.
 - No telemetry, no accounts, no analytics. Your data stays in `GameLog-data`.
 
 ---
@@ -266,6 +310,8 @@ go test ./...
 go build -trimpath -ldflags "-H windowsgui -s -w -X main.edition=share" -o GameLog.exe .
 ```
 
+`build.bat` also adds a hidden build stamp (`-X main.buildMarker=GAMELOG_BUILD=<yyyymmddhhmmss>;`). With it, a later build of the same version replaces an earlier one when you start it.
+
 Cross-compiling from Linux/macOS works too: put `GOOS=windows GOARCH=amd64` in front of the `go build` command.
 
 **Two editions come from the same code**
@@ -274,11 +320,12 @@ Cross-compiling from Linux/macOS works too: put `GOOS=windows GOARCH=amd64` in f
 |---|---|---|
 | Data | `GameLog-data` next to the exe | `%LOCALAPPDATA%\GameLog` |
 | Port | 47821 | 47811 |
-| Main account | chosen in setup | preset in `savebackup.go` (`defaultMainAccount`) |
+| First start | asks for the Steam folder, main account and, if you like, your League and Chess.com accounts | opens the dashboard; asks only when Steam is not found |
+| Main account | chosen in setup | none until you choose one in Settings; `-X main.presetMain=<Steam name>` builds one in |
 
 Both editions can run side by side on one PC. When the shared edition finds the personal one, it uses its own data, port and autostart entry. It also skips the desktop shortcut and titles its window "GameLog (shared copy)".
 
-**Releases** are built by GitHub Actions: publish a new release (e.g. tag `v1.5.2`) and `.github/workflows/release.yml` runs the tests, builds the shared edition and attaches `GameLog.exe` to the release.
+**Releases** are built by GitHub Actions: publish a new release (e.g. tag `v2.0`) and `.github/workflows/release.yml` runs the tests, builds the shared edition and attaches `GameLog.exe` to the release.
 
 ---
 
@@ -289,7 +336,7 @@ Both editions can run side by side on one PC. When the shared edition finds the 
 3. Fill `Deep.Metrics` with the keys `deaths`, `bossDeaths`, `eliteDeaths`, `normalDeaths`, `bossWins` so the statistics and play-style profile can use them.
 4. **Don't make numbers up.** Leave a field empty when it can't be read.
 
-User-facing text is written in Vietnamese in the source and translated through the catalog in `i18n.go` (Go) and `I18N` in `web/index.html` (interface). Add English and German entries for every new string.
+User-facing text is written in Vietnamese in the source and translated through the catalog in `i18n.go` (Go) and `I18N` in `web/index.html` and `web/strings.js` (interface). Add English and German entries for every new string.
 
 Pull requests are welcome.
 
@@ -309,8 +356,17 @@ Pull requests are welcome.
 | `heuristic.go` | Save format detection, heuristic key scan, save-folder discovery |
 | `savebackup.go`, `backup.go` | Save backups per account, Restore games tab, `.zip` with manifest |
 | `action.go`, `persona.go`, `profile.go` | Statistics, five-axis play style, titles and comments |
-| `remote.go` | Phone access: network listeners, PIN, read-only rules, web-app manifest |
-| `web.go`, `web/index.html` | Local HTTP API and the dashboard |
+| `remote.go` | Phone access: network listeners, PIN, read-only rules, Tailscale Serve, web-app manifest |
+| `widget.go` | `/api/widget`: today's play time for the iPhone Home Screen widget |
+| `web.go`, `web/` | Local HTTP API and the dashboard (one page, put together from the files in `web/`) |
+| `savepoint.go` | Save points while playing, pins, second copy, finished games |
+| `net.go`, `art.go`, `walls.go` | The only way to the internet and its list of hosts; cover art; background pictures of the themes |
+| `achlist.go` | Steam's public list of achievements: names, pictures, shares |
+| `web/sharp.js`, `web/sharp.bin` | Enlarges a background that is too small for the window on the graphics card (Real-ESRGAN over WebGPU, see [THIRD_PARTY.md](THIRD_PARTY.md)); `walls.go` keeps the result |
+| `web/pics` | GameLog's own 3D renders: Christmas and Tết scenes, the chess board, profile frames |
+| `lol.go`, `lcu.go`, `lollive.go`, `loluiart.go` | League of Legends: Riot's API, the client on this PC, what happens right now, the client's icons |
+| `upscale.go` | Enlarges League's rank borders (Anime4K's network, see [THIRD_PARTY.md](THIRD_PARTY.md)) |
+| `chess.go`, `board.go`, `engine.go` | Chess.com games, chess rules, analysis with Stockfish |
 | `window_windows.go`, `icon.go` | App window (Edge app mode), icons, desktop shortcut |
 | `proc_windows.go`, `tray_windows.go`, `platform_windows.go`, `registry_windows.go`, `afk_windows.go` | Processes, tray, Windows APIs, registry, idle time |
 | `update.go` | Replacing an older running copy |
@@ -325,6 +381,6 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-[MIT](LICENSE): free to use, modify and share.
+[MIT](LICENSE): free to use, modify and share. Third-party work inside GameLog: [THIRD_PARTY.md](THIRD_PARTY.md).
 
-GameLog is not affiliated with or endorsed by Valve or Steam. Game names belong to their respective owners.
+GameLog is not affiliated with or endorsed by Valve, Riot Games, Chess.com or the makers of the games it shows. Game names, pictures and logos belong to their respective owners; GameLog fetches pictures from their public pages when it needs them, and none of them is part of this repository or of the exe.

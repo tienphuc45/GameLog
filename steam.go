@@ -79,7 +79,51 @@ type App struct {
 	Library    string  `json:"library"`
 }
 
-var nonGames = map[string]bool{"228980": true, "431960": true, "250820": true, "1070560": true, "1391110": true, "1628350": true}
+// nonGames: tools Steam logs like games. 1182480 is the helper Steam starts together with EA games.
+var nonGames = map[string]bool{"1182480": true, "228980": true, "431960": true, "250820": true, "1070560": true, "1391110": true, "1628350": true}
+
+// isShortcutID: programs you added to Steam yourself are logged under a 64-bit id (shortcut id, then 0x02000000).
+func isShortcutID(app string) bool {
+	n, err := strconv.ParseUint(app, 10, 64)
+	return err == nil && n>>32 != 0
+}
+
+var reShortcut = regexp.MustCompile(`(?is)\x02appid\x00(.{4})\x01appname\x00([^\x00]*)\x00`)
+
+// shortcutNames reads the names of those programs from every account's shortcuts.vdf (binary).
+func shortcutNames(steam string) map[string]string {
+	out := map[string]string{}
+	fs, _ := filepath.Glob(filepath.Join(steam, "userdata", "*", "config", "shortcuts.vdf"))
+	for _, f := range fs {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		parseShortcuts(b, out)
+	}
+	return out
+}
+
+func parseShortcuts(b []byte, out map[string]string) {
+	// one byte per rune, so the pattern can match the raw id bytes; the name is turned back afterwards
+	r := make([]rune, len(b))
+	for i, c := range b {
+		r[i] = rune(c)
+	}
+	for _, m := range reShortcut.FindAllStringSubmatch(string(r), -1) {
+		var id uint64
+		for i, c := range []rune(m[1]) {
+			id |= uint64(byte(c)) << (8 * i)
+		}
+		var name []byte
+		for _, c := range m[2] {
+			name = append(name, byte(c))
+		}
+		if len(name) > 0 {
+			out[strconv.FormatUint(id<<32|0x02000000, 10)] = string(name)
+		}
+	}
+}
 
 func LoadApps(e *Env) map[string]*App {
 	apps := map[string]*App{}
@@ -111,6 +155,7 @@ type Account struct {
 	AccountID string `json:"accountId"`
 	Login     string `json:"login"`
 	Persona   string `json:"persona"`
+	Recent    bool   `json:"recent,omitempty"` // the account Steam used last
 }
 
 func LoadAccounts(e *Env) map[string]Account {
@@ -129,7 +174,7 @@ func LoadAccounts(e *Env) map[string]Account {
 			continue
 		}
 		aid := strconv.FormatUint(n-steamID64Base, 10)
-		out[aid] = Account{AccountID: aid, Login: m.Str("AccountName"), Persona: m.Str("PersonaName")}
+		out[aid] = Account{AccountID: aid, Login: m.Str("AccountName"), Persona: m.Str("PersonaName"), Recent: m.Str("MostRecent") == "1"}
 	}
 	return out
 }

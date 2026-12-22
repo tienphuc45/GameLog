@@ -90,7 +90,7 @@ func main() {
 	if gotMutex {
 		if ln = listen(*port); ln == nil {
 			// the port is taken: a GameLog from before 1.2.1 (no mutex) or some other program
-			if v, dd := runningInfo(*port); v != "" && versionLess(v, Version) && sameDataDir(dd, env.DataDir) {
+			if r, dd := runningInfo(*port); r.Version != "" && r.older(thisRelease()) && sameDataDir(dd, env.DataDir) {
 				stopOlderInstance(*port)
 				tookOver = true
 				for i := 0; i < 40 && ln == nil; i++ {
@@ -106,13 +106,13 @@ func main() {
 	} else {
 		// another GameLog holds the mutex: an older one gives way to this update, a same or newer one stays
 		other := readPort(portFile, *port)
-		v := runningVersion(other)
-		for i := 0; i < 8 && v == ""; i++ { // it may have just started and not be listening yet
+		r, _ := runningInfo(other)
+		for i := 0; i < 8 && r.Version == ""; i++ { // it may have just started and not be listening yet
 			time.Sleep(250 * time.Millisecond)
 			other = readPort(portFile, *port)
-			v = runningVersion(other)
+			r, _ = runningInfo(other)
 		}
-		if v != "" && !versionLess(v, Version) {
+		if r.Version != "" && !r.older(thisRelease()) {
 			if !*background {
 				showWindow(urlOf(other), env.DataDir)
 			}
@@ -138,7 +138,7 @@ func main() {
 	_ = os.WriteFile(portFile, []byte(strconv.Itoa(usePort)), 0o644)
 	url := urlOf(usePort)
 	log.SetOutput(newRotatingLog(filepath.Join(env.DataDir, "gamelog.log"), 5<<20, 3))
-	log.Printf("%s", versionMarker)
+	log.Printf("%s %s", versionMarker, buildMarker)
 	if tookOver {
 		log.Printf("replaced an older GameLog that was still running")
 	}
@@ -165,7 +165,12 @@ func main() {
 		t.publish(DemoState(env.DataDir))
 		startTray(env.DataDir, func() { showWindow(url, env.DataDir) }, nil, quit) // a way to quit after the tab is closed
 	} else {
-		// a new data folder starts with the first-run screen; autostart and the desktop shortcut come after it
+		// a new data folder starts with the first-run screen (the personal build only when Steam is not found); autostart and the desktop shortcut come after it
+		if t.newInstall {
+			if err := SetAutostart(true); err != nil {
+				log.Printf("autostart: %v", err)
+			}
+		}
 		go t.Run(stop)
 		startTray(env.DataDir, func() { showWindow(url, env.DataDir) }, func() {
 			_ = os.MkdirAll(t.backupRoot, 0o755)
@@ -180,7 +185,13 @@ func main() {
 	}
 	log.Printf("GameLog %s on %s, steam=%s data=%s demo=%v", Version, url, env.Steam, env.DataDir, *demo)
 	if !*background {
-		go func() { time.Sleep(700 * time.Millisecond); showWindow(url, env.DataDir) }()
+		go func() {
+			time.Sleep(700 * time.Millisecond)
+			if tookOver {
+				closeWindow()
+			}
+			showWindow(url, env.DataDir)
+		}()
 	}
 	<-stop
 	_ = srv.Close()

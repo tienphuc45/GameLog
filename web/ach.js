@@ -1,0 +1,26 @@
+/* ---------- one game's page: achievements and play log, two boxes that fold ---------- */
+const AM={};                                             // app -> {name in Steam's files: {i,g,p}} pictures and shares (achlist.go), asked once per visit
+let aCat='',aAll=false;const aSeen=new Set();            // category, the whole list, names you uncovered
+const isOpen=k=>LS.get('fold-'+k,'1')==='1';
+const fold=(k,title,sub,body)=>`<section class="fold${isOpen(k)?' open':''}" data-fold="${k}"><button type="button" class="fhd" data-foldb aria-expanded="${isOpen(k)}"><h3>${title}</h3><span class="fsub">${sub}</span>${ico('chev')}</button><div class="fbd"><div>${body}</div></div></section>`;
+document.addEventListener('click',e=>{const b=e.target.closest?.('[data-foldb]');if(!b)return;const f=b.closest('.fold'),on=f.classList.toggle('open');b.setAttribute('aria-expanded',on);LS.set('fold-'+f.dataset.fold,on?'1':'0');const p=f.closest('.gfold');if(p)p.classList.toggle('solo',p.children.length<2||[...p.children].some(x=>!x.classList.contains('open')))});
+async function achMeta(app){if(AM[app]||demo)return;AM[app]={};try{const l=await (await fetch('/api/ach?app='+app)).json();for(const a of l)AM[app][a.a]=a;AM[app]._n=l.length;if(l.length&&view==='game'&&gid===app)renderSheet()}catch(e){delete AM[app]}}
+const rare=p=>p>0?(p<10?nf.format(Math.round(p*10)/10):Math.round(p))+'%':'';
+function achFold(g){
+ const st=g.stats,p=g.play;achMeta(g.id);if(!st?.total)return '';
+ const M=AM[g.id]||{},cnt={},stat={};for(const x of st.stats||[])stat[x.key]=x.mine;for(const a of st.achievements)cnt[a.cat]=(cnt[a.cat]||0)+1;
+ if(aCat&&!cnt[aCat])aCat='';
+ const L=st.achievements.filter(a=>(!aCat||a.cat===aCat)&&(achFilter==='all'||(achFilter==='mine')===!!a.mine)).sort((a,b)=>(!!b.mine-!!a.mine)||(a.mine?b.mineAt-a.mineAt:(M[b.api]?.p||0)-(M[a.api]?.p||0))),lim=aAll?L.length:12;
+ const row=a=>{const m=M[a.api]||{},hid=((a.hidden&&!a.mine)||spoils(g.id,a))&&!aSeen.has(g.id+a.api),im=a.mine?m.i:m.g||m.i,pr=rare(m.p),
+   prog=!a.mine&&a.progStat&&a.progMax?`<span class="apg"><i style="width:${Math.min(100,(stat[a.progStat]||0)/a.progMax*100).toFixed(1)}%"></i></span><small>${t('Bộ đếm của bạn: {0}/{1}',nf.format(stat[a.progStat]||0),nf.format(a.progMax))}</small>`:'',
+   tip=hid?'':`<h4>${esc(a.name)}</h4>${esc(a.desc)}${a.mine?`<div class="muted small">${t('Của bạn')} ${fmtDT(a.mineAt)} · ${t(MINESRC[a.mineSrc]||'')}</div>`:''}${pr?`<div class="muted small">${t('{0} người chơi có',pr)}</div>`:''}`;
+  return `<li class="ach2${a.mine?' got':''}${m.p>0&&m.p<10?' rar':''}" data-ach="${esc(a.api)}"${tip?` data-tip="${esc(tip)}"`:''}><span class="aic">${im&&!hid?`<img src="/api/ach/img?app=${g.id}&f=${im}" alt="" loading="lazy">`:''}${ico(hid?'lock':a.cat==='boss'?'boss':'ach')}</span>
+   <span class="atx">${hid?`<b>${a.hidden?t('Achievement ẩn'):t('Chưa tới, đã che tên')}</b><button type="button" class="linkb" data-asee="${esc(a.api)}">${t('Xem (có thể spoil)')}</button>`:`<b>${esc(a.name)}</b><span>${esc(a.desc)}</span>${prog}`}</span>
+   <span class="art0">${a.mine?`<b>${fmtD(a.mineAt)}</b>`:''}${pr?`<small>${pr}</small>`:''}${a.mine?(a.mineSrc==='manual'?`<button type="button" class="acl" data-claim="${esc(a.api)}" data-on="0" title="${t('Bỏ đánh dấu')}" aria-label="${t('Bỏ đánh dấu')}">${ico('x')}</button>`:''):`<button type="button" class="acl" data-claim="${esc(a.api)}" data-on="1" title="${t('Tôi đã làm được')}" aria-label="${t('Tôi đã làm được')}">${ico('check')}</button>`}</span></li>`};
+ const help1=help(t('Steam không báo lại achievement đã mở sẵn trên account, nên nếu bạn làm lại thì tự đánh dấu ở đây.')+(st.mine===0&&p.hours>=3?' '+t('Bạn chơi {0} giờ mà chưa mở achievement nào: game có thể không ghi achievement khi chơi offline.',fmtH(p.hours)):''));
+ return fold('ach',t('Achievement'),`<b>${st.mine}</b>/${st.total} · ${pct(st.mine,st.total)}%<span class="pga"><i style="width:${st.mine/st.total*100}%"></i></span>`,
+  `<div class="row afil"><div class="seg">${[['all','Tất cả'],['mine','Của bạn'],['lock','Chưa làm']].map(([k,l])=>`<button type="button" data-af="${k}" aria-pressed="${achFilter===k}">${t(l)}</button>`).join('')}</div><select id="acat" aria-label="${t('Loại achievement')}"><option value="">${t('Mọi loại')}</option>${CATORDER.filter(c=>cnt[c]).map(c=>`<option value="${c}"${aCat===c?' selected':''}>${esc(catName(c))} (${cnt[c]})</option>`).join('')}</select>${help1}</div>
+  ${L.length?`<ul class="achl">${L.slice(0,lim).map(row).join('')}</ul>`:`<p class="muted">${t('Không có achievement nào ở mục này.')}</p>`}${L.length>12?`<button type="button" class="btn sm" data-aall>${aAll?t('Thu gọn'):t('Xem tất cả {0}',L.length)}</button>`:''}`)}
+document.addEventListener('change',e=>{if(e.target.id==='acat'){aCat=e.target.value;aAll=false;renderSheet()}});
+document.addEventListener('click',e=>{const d=e.target.closest?.('button')?.dataset;if(!d)return;if(d.aall!==undefined){aAll=!aAll;renderSheet()}else if(d.asee){aSeen.add(gid+d.asee);renderSheet()}});
+const gFolds=g=>{const x=[achFold(g),gameLog(g)].filter(Boolean);return x.length?`<div class="gfold${x.length<2||!isOpen('ach')||!isOpen('log')?' solo':''}">${x.join('')}</div>`:''};

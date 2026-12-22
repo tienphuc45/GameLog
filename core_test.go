@@ -216,7 +216,7 @@ func TestCatalogCoversSource(t *testing.T) {
 		}
 		b, _ := os.ReadFile(f)
 		for _, m := range re.FindAllStringSubmatch(string(b), -1) {
-			s := strings.ReplaceAll(m[1], `\"`, `"`)
+			s := strings.ReplaceAll(strings.ReplaceAll(m[1], `\"`, `"`), `\\`, `\`)
 			if e, ok := catalog[s]; !ok || e[0] == "" || e[1] == "" {
 				missing[s] = true
 			}
@@ -433,8 +433,18 @@ func TestVersionCompareAndMarker(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "GameLog.exe")
 	os.WriteFile(p, []byte("xx"+versionMarker+"yy"), 0o644)
-	if exeVersion(p) != Version {
-		t.Fatalf("marker not read: %q", exeVersion(p))
+	if r := exeRelease(p); r.Version != Version || r.Build != 0 {
+		t.Fatalf("marker not read: %+v", r)
+	}
+	// a later build of the same version replaces the earlier one, never the other way round
+	os.WriteFile(p, []byte("GAMELOG_BUILD=0;xx"+versionMarker+"yyGAMELOG_BUILD=20261221093000;"), 0o644)
+	r := exeRelease(p)
+	if r.Build != 20261221093000 {
+		t.Fatalf("build not read: %+v", r)
+	}
+	if !(release{"2.0", 1}).older(release{"2.0", 2}) || (release{"2.0", 2}).older(release{"2.0", 2}) || (release{"2.0", 2}).older(release{"2.0", 1}) ||
+		!(release{"1.7.0", 9}).older(release{"2.0", 0}) || (release{"2.1", 0}).older(release{"2.0", 9}) {
+		t.Fatal("release order")
 	}
 	for name, want := range map[string]bool{"GameLog.exe": true, "GameLog-1.2.1.exe": true, "gamelog-1.1.exe": true, "GameLogger.exe": false, "GameLog-setup.exe": false} {
 		if reGameLogExe.MatchString(name) != want {
@@ -614,12 +624,14 @@ func TestSaveBackupFoldersAndAccounts(t *testing.T) {
 }
 
 func TestMainAccountIsNotBackedUp(t *testing.T) {
+	defer func(m string) { presetMain = m }(presetMain)
+	presetMain = "PlayerOne"
 	dir := t.TempDir()
 	tr := NewTracker(DevEnv(filepath.Join(dir, "root"), filepath.Join(dir, "data")))
-	if tr.db.Config.MainAccount != defaultMainAccount {
+	if tr.db.Config.MainAccount != presetMain {
 		t.Fatalf("default main account: %q", tr.db.Config.MainAccount)
 	}
-	tr.accounts = map[string]Account{"111": {AccountID: "111", Login: "phuc", Persona: "TaoKoPhaiWibu"}, "222": {AccountID: "222", Login: "shared", Persona: "x"}}
+	tr.accounts = map[string]Account{"111": {AccountID: "111", Login: "phuc", Persona: "PlayerOne"}, "222": {AccountID: "222", Login: "shared", Persona: "x"}}
 	save := filepath.Join(dir, "s.sav")
 	os.WriteFile(save, []byte("x"), 0o644)
 	tr.dbmu.Lock()

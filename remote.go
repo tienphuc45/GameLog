@@ -197,24 +197,59 @@ func (t *Tracker) validSession(r *http.Request) bool {
 }
 
 // remoteAllowed are the only changes a phone may make.
-var remoteAllowed = map[string]bool{"/api/claim": true, "/api/manual": true, "/api/manual/delete": true, "/api/backup-now": true, "/api/refresh": true, "/api/login": true}
+var remoteAllowed = map[string]bool{"/api/claim": true, "/api/manual": true, "/api/manual/delete": true, "/api/backup-now": true, "/api/refresh": true, "/api/login": true, "/api/finished": true, "/api/pin": true}
+
+// proxied: a request that a local proxy (Tailscale Serve) forwards to 127.0.0.1 comes from another
+// device, whatever its address says. A browser on the PC sends none of these headers.
+func proxied(r *http.Request) bool {
+	for _, h := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Tailscale-User-Login", "Tailscale-Funnel-Request"} {
+		if r.Header.Get(h) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// forwardedIP is the first address in X-Forwarded-For (the device behind the proxy), or "".
+func forwardedIP(r *http.Request) string {
+	f := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0])
+	if ip := net.ParseIP(f); ip != nil {
+		return ip.String()
+	}
+	return ""
+}
 
 // guard wraps the dashboard: the PC itself passes (and must use a local Host name, against DNS rebinding);
 // everyone else needs phone access on and a PIN login.
+// Tailscale Serve (https://<pc>.<tailnet>.ts.net → 127.0.0.1) counts as a phone on the tailnet; Funnel
+// (the open internet) is refused. Over the tailnet the widget summary needs no PIN.
 func (t *Tracker) guard(next http.Handler) http.Handler {
 	lg := &loginGuard{fails: map[string][]time.Time{}}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		host = strings.ToLower(strings.TrimSuffix(host, "."))
+		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+		tailnet := isTailscale(net.ParseIP(ip))
 		if loopback(r.RemoteAddr) {
-			host := r.Host
-			if h, _, err := net.SplitHostPort(host); err == nil {
-				host = h
+			if !proxied(r) {
+				if host != "127.0.0.1" && host != "localhost" {
+					http.Error(w, "forbidden", 403)
+					return
+				}
+				next.ServeHTTP(w, r)
+				return
 			}
-			if host != "127.0.0.1" && host != "localhost" {
+			if !strings.HasSuffix(host, ".ts.net") || r.Header.Get("Tailscale-Funnel-Request") != "" {
 				http.Error(w, "forbidden", 403)
 				return
 			}
-			next.ServeHTTP(w, r)
-			return
+			tailnet = true
+			if f := forwardedIP(r); f != "" {
+				ip = f
+			}
 		}
 		t.dbmu.Lock()
 		on := t.db.Config.RemoteEnabled && t.db.Config.RemotePIN != ""
@@ -224,7 +259,14 @@ func (t *Tracker) guard(next http.Handler) http.Handler {
 			http.Error(w, "phone access is off", 403)
 			return
 		}
-		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+		if (r.URL.Path == "/api/widget" || r.URL.Path == "/api/art") && tailnet && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), remoteKey, true)))
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/fonts/") || strings.HasPrefix(r.URL.Path, "/pics/") {
+			next.ServeHTTP(w, r)
+			return
+		}
 		switch r.URL.Path {
 		case "/icon.png", "/icon-192.png", "/icon-512.png", "/favicon.ico", "/manifest.webmanifest", "/sw.js":
 			next.ServeHTTP(w, r)
@@ -305,25 +347,51 @@ func (t *Tracker) SetRemote(on, newPin bool) {
 	}
 }
 
-const manifestJSON = `{"id":"/","name":"GameLog","short_name":"GameLog","description":"Gaming journal for your PC","start_url":"/","scope":"/","display":"standalone","background_color":"#121015","theme_color":"#2b0d12","icons":[{"src":"/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"}]}`
+const manifestJSON = `{"id":"/","name":"GameLog","short_name":"GameLog","description":"Gaming journal for your PC","start_url":"/","scope":"/","display":"standalone","background_color":"#0a101a","theme_color":"#0a101a","icons":[{"src":"/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"}]}`
 
-// serviceWorkerJS keeps no copy of anything: every page comes from the PC. It only lets Edge and Chrome
-// treat GameLog as an installable app, so the installed app gets its own taskbar button and pin.
-const serviceWorkerJS = `self.addEventListener('install', function () { self.skipWaiting(); });
-self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
-self.addEventListener('fetch', function () {});
+// serviceWorkerJS: on the PC (127.0.0.1) it does nothing but make GameLog installable. On a phone that opens
+// GameLog over HTTPS it keeps the last answers, so the journal can still be read while the PC is off.
+const serviceWorkerJS = `const V='gamelog-` + Version + `',IMG='gamelog-img';
+const LOCAL=/^(127\.0\.0\.1|localhost)$/.test(self.location.hostname);
+let down=0;
+self.addEventListener('install',()=>self.skipWaiting());
+self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k!==V&&k!==IMG)await caches.delete(k);await self.clients.claim()})()));
+const plain=u=>u.origin+u.pathname+(u.pathname==='/'?'':u.search);
+// a copy knows when it was made
+async function keep(name,key,r){const h=new Headers(r.headers);h.set('X-GameLog-At',String(Math.floor(Date.now()/1000)));h.delete('Content-Encoding');h.delete('Content-Length');
+ const c=await caches.open(name);await c.put(key,new Response(await r.blob(),{status:200,headers:h}));
+ if(name===IMG){const ks=await c.keys();for(const k of ks.slice(0,Math.max(0,ks.length-500)))await c.delete(k)}}
+async function copyOf(name,key){const r=await (await caches.open(name)).match(key);if(!r)return null;const h=new Headers(r.headers);h.set('X-GameLog-Offline','1');return new Response(await r.blob(),{status:200,headers:h})}
+async function fresh(e,key,limit){
+ const ac=new AbortController(),t=setTimeout(()=>ac.abort(),Date.now()-down<30000?1500:limit);
+ try{const r=await fetch(e.request,{signal:ac.signal});clearTimeout(t);
+  if(r.status===502||r.status===503||r.status===504)throw 0; // Tailscale is up, GameLog is not
+  down=0;if(r.ok&&(key!==self.location.origin+'/'||r.headers.get('X-GameLog')==='app'))e.waitUntil(keep(V,key,r.clone()));return r}
+ catch(x){clearTimeout(t);down=Date.now();return await copyOf(V,key)||new Response('offline',{status:503})}}
+async function picture(e,key){
+ const have=await (await caches.open(IMG)).match(key),soft=have&&/max-age=20$/.test(have.headers.get('Cache-Control')||'');if(have&&(!soft||Date.now()-down<30000))return have; // soft: a sharper one was on its way
+ try{const r=await fetch(e.request);if(r.ok)e.waitUntil(keep(IMG,key,r.clone()));return r.ok||!have?r:have}catch(x){return have||new Response('',{status:504})}}
+self.addEventListener('fetch',function(e){
+ const u=new URL(e.request.url);
+ if(LOCAL||e.request.method!=='GET'||u.origin!==self.location.origin)return;
+ const p=u.pathname;
+ if(p==='/')return e.respondWith(fresh(e,plain(u),6000));
+ if(p==='/api/me')return e.respondWith(fresh(e,plain(u),4000));
+ if(/^\/api\/(state|walls|lol|chess|chess\/game|chess\/puzzles|chess\/moves|chess\/opening|steam\/me)$/.test(p)&&!u.searchParams.has('status')&&!u.searchParams.has('demo'))return e.respondWith(fresh(e,plain(u),9000));
+ if(p==='/api/art'||p==='/api/lol/img'||p==='/api/steam/img'||p==='/api/chess/avatar'||p.startsWith('/fonts/')||p.startsWith('/pics/')||/^\/(icon|favicon|manifest)/.test(p))return e.respondWith(picture(e,plain(u)));
+});
 `
 
 func loginPage() string {
 	return `<!DOCTYPE html><html lang="` + lang() + `"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="GameLog">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#2b0d12">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#0a101a">
 <link rel="apple-touch-icon" href="/icon.png"><link rel="manifest" href="/manifest.webmanifest"><title>GameLog</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#121015;color:#efe9ee;font:16px system-ui,-apple-system,sans-serif}
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a101a;color:#e8eef7;font:16px system-ui,-apple-system,sans-serif}
 form{width:min(320px,86vw);display:grid;gap:14px;text-align:center}img{width:72px;height:72px;margin:0 auto;border-radius:16px}
-h1{margin:0;font-size:26px}p{margin:0;color:#a39aa6;font-size:14px}input{font:600 28px system-ui;letter-spacing:8px;text-align:center;padding:12px;border-radius:12px;border:1px solid #2c2731;background:#18151c;color:inherit}
-button{font:600 17px system-ui;padding:13px;border:0;border-radius:12px;background:#e5484d;color:#fff}#e{color:#ff8a8a;min-height:1.2em}</style></head>
+h1{margin:0;font-size:26px}p{margin:0;color:#93a3b8;font-size:14px}input{font:600 28px system-ui;letter-spacing:8px;text-align:center;padding:12px;border-radius:12px;border:1px solid #223046;background:#111b2b;color:inherit}
+button{font:600 17px system-ui;padding:13px;border:0;border-radius:12px;background:#6db3ff;color:#06182b}#e{color:#ffb27a;min-height:1.2em}</style></head>
 <body><form id="f"><img src="/icon.png" alt=""><h1>GameLog</h1><p>` + T("Nhập mã PIN hiện trong GameLog trên PC (Cài đặt › Xem trên điện thoại).") + `</p>
 <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus><button>` + T("Vào") + `</button><p id="e"></p></form>
 <script>document.getElementById('f').onsubmit=async e=>{e.preventDefault();const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:document.getElementById('pin').value})});const j=await r.json();if(j.ok)location.replace('/');else document.getElementById('e').textContent=j.error}</script></body></html>`

@@ -22,6 +22,14 @@ func hiddenCmd(name string, args ...string) *exec.Cmd {
 	return c
 }
 
+// engineCmd runs a helper program without a window and only on time nothing else wants.
+func engineCmd(name string) *exec.Cmd {
+	c := exec.Command(name)
+	const idlePriority = 0x00000040
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow | idlePriority}
+	return c
+}
+
 func defaultDataDir() string {
 	if d := os.Getenv("LOCALAPPDATA"); d != "" {
 		return filepath.Join(d, "GameLog")
@@ -146,7 +154,7 @@ func replaceOldExes() {
 		if strings.EqualFold(m, self) || strings.EqualFold(m, target) || !reGameLogExe.MatchString(filepath.Base(m)) {
 			continue
 		}
-		if v := exeVersion(m); v != "" && versionLess(Version, v) {
+		if r := exeRelease(m); r.Version != "" && thisRelease().older(r) {
 			newer = true // a newer copy: keep it
 			continue
 		}
@@ -170,7 +178,7 @@ func replaceOldExes() {
 	if !newer && !strings.EqualFold(self, target) {
 		// An older GameLog.exe can still be running (pinned, or started with Windows). Windows lets a running
 		// exe be renamed but not deleted or overwritten, so that copy is moved aside and this one takes its name.
-		if v := exeVersion(target); v == "" || versionLess(v, Version) {
+		if r := exeRelease(target); r.Version == "" || r.older(thisRelease()) {
 			if _, err := os.Stat(target); err == nil {
 				aside := filepath.Join(dir, "GameLog.old-"+strconv.FormatInt(time.Now().UnixNano(), 36)+".exe")
 				if err := os.Rename(target, aside); err != nil {
@@ -204,7 +212,7 @@ func killOlderGameLogs() {
 		if p.PID == me || !reGameLogExe.MatchString(filepath.Base(p.Path)) || !strings.EqualFold(filepath.Dir(p.Path), dir) {
 			continue
 		}
-		if v := exeVersion(p.Path); v != "" && !versionLess(v, Version) {
+		if r := exeRelease(p.Path); r.Version != "" && !r.older(thisRelease()) {
 			continue
 		}
 		h, err := syscall.OpenProcess(0x0001, false, p.PID) // PROCESS_TERMINATE
